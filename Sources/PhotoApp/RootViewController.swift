@@ -175,6 +175,11 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
 
     @objc func largerThumbnails(_ sender: Any?) { isViewerOpen ? viewer.zoomIn() : grid.adjustSize(by: 30) }
     @objc func smallerThumbnails(_ sender: Any?) { isViewerOpen ? viewer.zoomOut() : grid.adjustSize(by: -30) }
+    @objc func setGeminiKey(_ sender: Any?) {
+        guard let window = view.window else { return }
+        GeminiKey.prompt(in: window) { _ in }
+    }
+
     @objc func lookUp(_ sender: Any?) {
         if !isViewerOpen { openViewer(sender) }
         if isViewerOpen { viewer.toggleLookUp() }

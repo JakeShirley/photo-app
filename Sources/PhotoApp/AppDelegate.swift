@@ -47,6 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         submenu("Photo App", [
             item("About Photo App", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
             .separator(),
+            item("Gemini API Key…", #selector(RootViewController.setGeminiKey(_:)), ""),
+            .separator(),
             item("Hide Photo App", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
             item("Show All", #selector(NSApplication.unhideAllApplications(_:)), ""),
@@ -71,7 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Open Viewer", #selector(RootViewController.openViewer(_:)), "\r"),
             item("Larger Thumbnails", #selector(RootViewController.largerThumbnails(_:)), "="),
             item("Smaller Thumbnails", #selector(RootViewController.smallerThumbnails(_:)), "-"),
-            item("Look Up", #selector(RootViewController.lookUp(_:)), "l"),
+            item("Identify", #selector(RootViewController.lookUp(_:)), "l"),
             .separator(),
             item("Actual Size", #selector(RootViewController.actualSize(_:)), "0"),
             item("Zoom to Fit", #selector(RootViewController.zoomToFit(_:)), "9"),

@@ -36,9 +36,13 @@ Built with Swift + AppKit + ImageIO (hardware-accelerated JPEG/HEIC decode, nati
 
 Moving the mouse shows a small control bar (back to grid, previous/next, filename and position, trash, full screen). It fades out after a few seconds.
 
-## Look Up
+## Identify (Gemini)
 
-Press **L** (or the ⓘ✦ **Identify** button) in the viewer. Apple's Visual Look Up places its ✦ bubble on recognized subjects (birds, animals, plants, landmarks, art). Click it to see what it is, e.g. *Red-tailed Hawk*. This sends info about the photo to Apple, the same as Photos and Preview. Nothing is saved.
+Press **L** (or the ⓘ✦ **Identify** button) in the viewer. The photo is sent to Google Gemini (`gemini-4-hydrogen`, free tier), which names its subjects as specifically as it can (e.g. *Red-tailed Hawk*, *Buteo jamaicensis*). A small bubble appears on each subject; click it for the name, a short description and a web-search link. Bubbles follow zoom and pan.
+
+- **API key:** the first time you press Identify you'll be asked for a key (free at [aistudio.google.com/apikey](https://aistudio.google.com/apikey)). It's stored in the Keychain; change or remove it via *Photo App → Gemini API Key…*.
+- **Privacy:** a 1536px JPEG copy is sent only when Identify is on, and results are kept in memory for the session only. On Gemini's free tier Google may use what you send to improve its products.
+- **No key?** Cancel the prompt to use Apple Visual Look Up instead.
 
 ## Auto-refresh
 

@@ -26,6 +26,7 @@ final class ViewerView: NSView {
     private let imageLayer = CALayer()
     private let hud = ViewerHUD()
     private let lookUp = LookUpController()
+    private let gemini = GeminiLookUp()
     private let toast = NSTextField(labelWithString: "")
     private var toastTimer: Timer?
 
@@ -42,6 +43,13 @@ final class ViewerView: NSView {
         lookUp.overlay.frame = bounds
         lookUp.overlay.autoresizingMask = [.width, .height]
         addSubview(lookUp.overlay)
+        gemini.overlay.frame = bounds
+        gemini.overlay.autoresizingMask = [.width, .height]
+        addSubview(gemini.overlay)
+        gemini.onStatus = { [weak self] message in
+            guard let self else { return }
+            if let message { self.flash(message, sticky: message.hasSuffix("…")) } else { self.hideToast() }
+        }
         lookUp.contentsRect = { [weak self] in
             guard let self, self.bounds.width > 0, self.bounds.height > 0 else { return CGRect(x: 0, y: 0, width: 1, height: 1) }
             let f = self.imageLayer.frame, b = self.bounds
@@ -114,6 +122,8 @@ final class ViewerView: NSView {
         if let previous, previous != url { ImageLoader.shared.dropCallbacks(for: previous) }
         resetZoom(for: url)
         lookUp.clear()
+        gemini.clear()
+        hideToast()
 
         let px = displayPixels
         if let img = ImageLoader.shared.cachedDisplay(url, maxPixels: px) {
@@ -139,26 +149,66 @@ final class ViewerView: NSView {
         imageLayer.contents = img
         shownIsFinal = final
         applyGeometry(animated: false)
-        if final { lookUp.analyze(img) }
+        if final {
+            lookUp.analyze(img)
+            if let url = currentURL { gemini.analyze(img, url: url) }
+        }
     }
 
     // MARK: Look Up
 
-    private func flash(_ message: String) {
+    private func flash(_ message: String, sticky: Bool = false) {
         toast.stringValue = "  \(message)  "
         toast.layer?.cornerRadius = 6
         toast.alphaValue = 1
         toastTimer?.invalidate()
-        toastTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { [weak self] _ in
-            NSAnimationContext.runAnimationGroup { $0.duration = 0.4; self?.toast.animator().alphaValue = 0 }
+        guard !sticky else { return }
+        toastTimer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: false) { [weak self] _ in
+            self?.hideToast()
         }
     }
 
+    private func hideToast() {
+        toastTimer?.invalidate()
+        guard toast.alphaValue > 0 else { return }
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.4; toast.animator().alphaValue = 0 }
+    }
+
+    private var identifyActive: Bool { gemini.isActive || lookUp.isActive }
+
+    /// Identify uses Gemini when an API key is set; without one it asks for a key and,
+    /// if declined, falls back to Apple Visual Look Up.
     func toggleLookUp() {
-        lookUp.setActive(!lookUp.isActive)
-        hud.setLookUpActive(lookUp.isActive)
-        if lookUp.isActive, shownIsFinal, let obj = imageLayer.contents {
-            lookUp.analyze(obj as! CGImage)
+        if identifyActive {
+            gemini.setActive(false)
+            lookUp.setActive(false)
+            hideToast()
+            hud.setLookUpActive(false)
+            return
+        }
+        if GeminiKey.value != nil {
+            activate(gemini: true)
+        } else if let window {
+            GeminiKey.prompt(in: window) { [weak self] saved in
+                self?.activate(gemini: saved)
+                self?.window?.makeFirstResponder(self)
+            }
+        }
+    }
+
+    private func activate(gemini useGemini: Bool) {
+        hud.setLookUpActive(true)
+        guard shownIsFinal, let obj = imageLayer.contents else {
+            useGemini ? gemini.setActive(true) : lookUp.setActive(true)
+            return
+        }
+        let img = obj as! CGImage
+        if useGemini {
+            gemini.setActive(true)
+            if let url = currentURL { gemini.analyze(img, url: url) }
+        } else {
+            lookUp.setActive(true)
+            lookUp.analyze(img)
         }
     }
 
@@ -239,6 +289,7 @@ final class ViewerView: NSView {
         imageLayer.frame = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
         imageLayer.magnificationFilter = zoom > actualSizeZoom * 2 ? .nearest : .linear
         if lookUp.isActive { lookUp.overlay.setContentsRectNeedsUpdate() }
+        if gemini.isActive { gemini.layout(imageFrame: imageLayer.frame) }
         CATransaction.commit()
     }
 
