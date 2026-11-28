@@ -112,7 +112,37 @@ final class ImageLoader {
     /// Drops callbacks for `url` without cancelling its decode (so it still lands in cache).
     func dropCallbacks(for url: URL) { displayWaiters[url] = nil }
 
+    // MARK: Full resolution (for zooming)
+
+    private var fullOp: Operation?
+    private var fullCache: (url: URL, image: CGImage)?
+
+    /// Decodes the image at its native resolution. Only one is kept/in flight at a time.
+    func fullResolution(_ url: URL, completion: @escaping (CGImage) -> Void) {
+        if let c = fullCache, c.url == url { completion(c.image); return }
+        fullOp?.cancel()
+        let op = BlockOperation()
+        op.queuePriority = .veryHigh
+        op.addExecutionBlock { [weak op] in
+            guard let op, !op.isCancelled, let side = Self.originalLongSide(url),
+                  let img = Self.decodeFull(url, maxPixels: side) else { return }
+            DispatchQueue.main.async {
+                guard !op.isCancelled else { return }
+                self.fullCache = (url, img)
+                completion(img)
+            }
+        }
+        fullOp = op
+        displayQueue.addOperation(op)
+    }
+
+    func cancelFullResolution() {
+        fullOp?.cancel()
+        fullOp = nil
+    }
+
     func evict(_ url: URL) {
+        if fullCache?.url == url { fullCache = nil }
         thumbCache.removeObject(forKey: url as NSURL)
         displayCache.removeObject(forKey: url as NSURL)
         displayOps.removeValue(forKey: url)?.cancel()
@@ -139,6 +169,10 @@ final class ImageLoader {
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: maxPixels,
         ] as CFDictionary
+    }
+
+    static func originalLongSide(_ url: URL) -> Int? {
+        source(url).flatMap(longSide)
     }
 
     private static func longSide(_ src: CGImageSource) -> Int? {

@@ -16,6 +16,13 @@ final class ViewerView: NSView {
     private var scrollConsumed = false
     private var hideTimer: Timer?
 
+    // Zoom state. `zoom` is relative to aspect-fit (1 = fit); `imageCenter` is in view coordinates.
+    private var zoom: CGFloat = 1
+    private var imageCenter: CGPoint?
+    private var originalLongSide: CGFloat = 0
+    private var showingFullRes = false
+    private var isPanning = false
+
     private let imageLayer = CALayer()
     private let hud = ViewerHUD()
 
@@ -23,9 +30,8 @@ final class ViewerView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
-        let noAnim: [String: CAAction] = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "frame": NSNull()]
-        imageLayer.contentsGravity = .resizeAspect
-        imageLayer.actions = noAnim
+        imageLayer.contentsGravity = .resize
+        imageLayer.actions = ["contents": NSNull()]
         imageLayer.magnificationFilter = .linear
         imageLayer.minificationFilter = .trilinear
         layer?.addSublayer(imageLayer)
@@ -59,10 +65,7 @@ final class ViewerView: NSView {
 
     override func layout() {
         super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        imageLayer.frame = bounds
-        CATransaction.commit()
+        applyGeometry(animated: false)
         hud.setFullScreen(window?.styleMask.contains(.fullScreen) == true)
     }
 
@@ -82,6 +85,7 @@ final class ViewerView: NSView {
         index = max(0, min(newIndex, model.photos.count - 1))
         let url = model.photos[index]
         if let previous, previous != url { ImageLoader.shared.dropCallbacks(for: previous) }
+        resetZoom(for: url)
 
         let px = displayPixels
         if let img = ImageLoader.shared.cachedDisplay(url, maxPixels: px) {
@@ -89,6 +93,7 @@ final class ViewerView: NSView {
         } else {
             shownIsFinal = false
             imageLayer.contents = ImageLoader.shared.cachedThumbnail(url)
+            applyGeometry(animated: false)
             ImageLoader.shared.display(url, maxPixels: px, urgent: true) { [weak self] img, final in
                 guard let self, self.currentURL == url else { return }
                 if final || !self.shownIsFinal { self.setImage(img, final: final) }
@@ -102,8 +107,101 @@ final class ViewerView: NSView {
     var currentURL: URL? { index < model.photos.count ? model.photos[index] : nil }
 
     private func setImage(_ img: CGImage, final: Bool) {
+        guard !showingFullRes else { return }
         imageLayer.contents = img
         shownIsFinal = final
+        applyGeometry(animated: false)
+    }
+
+    // MARK: Zoom
+
+    private var imageSize: CGSize? {
+        guard let obj = imageLayer.contents else { return nil }
+        let img = obj as! CGImage
+        return CGSize(width: img.width, height: img.height)
+    }
+
+    private var backingScale: CGFloat { window?.backingScaleFactor ?? 2 }
+
+    private var fitSize: CGSize {
+        guard let s = imageSize, s.width > 0, s.height > 0 else { return bounds.size }
+        let k = min(bounds.width / s.width, bounds.height / s.height)
+        return CGSize(width: s.width * k, height: s.height * k)
+    }
+
+    /// Zoom factor (relative to fit) at which one image pixel maps to one screen pixel.
+    private var actualSizeZoom: CGFloat {
+        let fitLong = max(fitSize.width, fitSize.height) * backingScale
+        guard originalLongSide > 0, fitLong > 0 else { return 1 }
+        return originalLongSide / fitLong
+    }
+
+    private var minZoom: CGFloat { min(1, actualSizeZoom) }
+    private var maxZoom: CGFloat { max(8, actualSizeZoom * 4) }
+    var isZoomed: Bool { abs(zoom - 1) > 0.001 }
+
+    private func resetZoom(for url: URL) {
+        zoom = 1
+        imageCenter = nil
+        showingFullRes = false
+        ImageLoader.shared.cancelFullResolution()
+        originalLongSide = CGFloat(ImageLoader.originalLongSide(url) ?? 0)
+    }
+
+    func zoom(to newZoom: CGFloat, anchor: CGPoint? = nil, animated: Bool = false) {
+        let z = max(minZoom, min(maxZoom, newZoom))
+        let anchor = anchor ?? CGPoint(x: bounds.midX, y: bounds.midY)
+        let c = imageCenter ?? CGPoint(x: bounds.midX, y: bounds.midY)
+        let k = z / zoom
+        imageCenter = CGPoint(x: anchor.x + (c.x - anchor.x) * k, y: anchor.y + (c.y - anchor.y) * k)
+        zoom = z
+        applyGeometry(animated: animated)
+        updateInfo()
+        loadFullResolutionIfNeeded()
+    }
+
+    func zoomIn() { zoom(to: zoom * 1.5, animated: true) }
+    func zoomOut() { zoom(to: zoom / 1.5, animated: true) }
+    func zoomToFit() { zoom(to: 1, animated: true) }
+    func zoomToActualSize() { zoom(to: actualSizeZoom, animated: true) }
+
+    private func toggleZoom(at point: CGPoint) {
+        if isZoomed { zoom(to: 1, animated: true) }
+        else { zoom(to: actualSizeZoom > 1.2 ? actualSizeZoom : 2, anchor: point, animated: true) }
+    }
+
+    private func pan(dx: CGFloat, dy: CGFloat) {
+        guard let c = imageCenter else { return }
+        imageCenter = CGPoint(x: c.x + dx, y: c.y + dy)
+        applyGeometry(animated: false)
+    }
+
+    /// Positions the image layer for the current zoom, keeping it covering the view when larger.
+    private func applyGeometry(animated: Bool) {
+        let fit = fitSize
+        let size = CGSize(width: fit.width * zoom, height: fit.height * zoom)
+        var c = imageCenter ?? CGPoint(x: bounds.midX, y: bounds.midY)
+        c.x = size.width <= bounds.width ? bounds.midX : min(bounds.minX + size.width / 2, max(bounds.maxX - size.width / 2, c.x))
+        c.y = size.height <= bounds.height ? bounds.midY : min(bounds.minY + size.height / 2, max(bounds.maxY - size.height / 2, c.y))
+        imageCenter = c
+        CATransaction.begin()
+        CATransaction.setDisableActions(!animated)
+        CATransaction.setAnimationDuration(0.2)
+        imageLayer.frame = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
+        imageLayer.magnificationFilter = zoom > actualSizeZoom * 2 ? .nearest : .linear
+        CATransaction.commit()
+    }
+
+    private func loadFullResolutionIfNeeded() {
+        guard !showingFullRes, let url = currentURL, let shown = imageSize else { return }
+        let neededLong = max(fitSize.width, fitSize.height) * zoom * backingScale
+        guard neededLong > max(shown.width, shown.height) * 1.05 else { return }
+        ImageLoader.shared.fullResolution(url) { [weak self] img in
+            guard let self, self.currentURL == url else { return }
+            self.showingFullRes = true
+            self.shownIsFinal = true
+            self.imageLayer.contents = img
+        }
     }
 
     private func prefetch(_ px: Int) {
@@ -122,7 +220,8 @@ final class ViewerView: NSView {
 
     private func updateInfo() {
         guard let url = currentURL else { return }
-        hud.update(name: url.lastPathComponent, index: index, count: model.photos.count)
+        let percent = isZoomed && originalLongSide > 0 ? Int((zoom / actualSizeZoom * 100).rounded()) : nil
+        hud.update(name: url.lastPathComponent, index: index, count: model.photos.count, zoomPercent: percent)
     }
 
     func next() { direction = 1; if index < model.photos.count - 1 { show(index + 1) } else { NSSound.beep() } }
@@ -156,7 +255,9 @@ final class ViewerView: NSView {
         case 119: direction = -1; show(model.photos.count - 1) // end
         case 51, 117: onTrash?(index)            // delete, forward delete
         case 53, 36, 76:                         // escape, return, enter
-            if event.keyCode == 53, window?.styleMask.contains(.fullScreen) == true {
+            if event.keyCode == 53, isZoomed {
+                zoomToFit()
+            } else if event.keyCode == 53, window?.styleMask.contains(.fullScreen) == true {
                 window?.toggleFullScreen(nil)
             } else {
                 onClose?()
@@ -171,6 +272,17 @@ final class ViewerView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
+        let loc = convert(event.locationInWindow, from: nil)
+        if !event.modifierFlags.intersection([.command, .option]).isEmpty {
+            let d = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 10
+            zoom(to: zoom * exp(d * 0.01), anchor: loc)
+            return
+        }
+        if isZoomed {
+            let k: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
+            pan(dx: event.scrollingDeltaX * k, dy: -event.scrollingDeltaY * k)
+            return
+        }
         if event.hasPreciseScrollingDeltas {
             if event.phase == .began || event.phase == .mayBegin {
                 scrollAccumulator = 0
@@ -190,7 +302,31 @@ final class ViewerView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2 { window?.toggleFullScreen(nil) }
+        if event.clickCount == 2 {
+            toggleZoom(at: convert(event.locationInWindow, from: nil))
+        } else if isZoomed {
+            isPanning = true
+            NSCursor.closedHand.push()
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if isPanning { pan(dx: event.deltaX, dy: -event.deltaY) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if isPanning {
+            isPanning = false
+            NSCursor.pop()
+        }
+    }
+
+    override func magnify(with event: NSEvent) {
+        zoom(to: zoom * (1 + event.magnification), anchor: convert(event.locationInWindow, from: nil))
+    }
+
+    override func smartMagnify(with event: NSEvent) {
+        toggleZoom(at: convert(event.locationInWindow, from: nil))
     }
 
     override func mouseMoved(with event: NSEvent) { revealHUD() }

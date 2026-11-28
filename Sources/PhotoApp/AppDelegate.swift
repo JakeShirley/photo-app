@@ -69,8 +69,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
         submenu("View", [
             item("Open Viewer", #selector(RootViewController.openViewer(_:)), "\r"),
-            item("Larger Thumbnails", #selector(RootViewController.largerThumbnails(_:)), "+"),
+            item("Larger Thumbnails", #selector(RootViewController.largerThumbnails(_:)), "="),
             item("Smaller Thumbnails", #selector(RootViewController.smallerThumbnails(_:)), "-"),
+            item("Actual Size", #selector(RootViewController.actualSize(_:)), "0"),
+            item("Zoom to Fit", #selector(RootViewController.zoomToFit(_:)), "9"),
             .separator(),
             item("Toggle Sidebar", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control]),
             item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),

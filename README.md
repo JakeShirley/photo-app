@@ -17,14 +17,18 @@ Built with Swift + AppKit + ImageIO (hardware-accelerated JPEG/HEIC decode, nati
 |--------|-----|--------|
 | Anywhere | ⌘O | Add folder (or drag folders onto the sidebar) |
 | Grid | Return / Space / double-click | Open viewer |
-| Grid | ⌘+ / ⌘− | Thumbnail size |
+| Grid | ⌘= / ⌘− | Thumbnail size |
 | Grid & viewer | Delete or ⌘⌫ | Move to Trash |
 | Grid & viewer | ⌘Z | Undo last Move to Trash |
 | Viewer | ← → ↑ ↓ / Space / trackpad swipe / scroll | Previous / next |
 | Viewer | Home / End | First / last |
-| Viewer | F, ⌃⌘F, double-click | Toggle full screen |
+| Viewer | F, ⌃⌘F | Toggle full screen |
+| Viewer | Pinch, ⌘= / ⌘−, ⌘/⌥ + scroll | Zoom in / out (at the pointer) |
+| Viewer | Double-click, two-finger double-tap | Toggle fit ↔ zoomed in at that spot |
+| Viewer | ⌘0 / ⌘9 | Actual size / zoom to fit |
+| Viewer (zoomed) | Drag or scroll | Pan |
 | Viewer | I | Toggle the control bar |
-| Viewer | Esc | Exit full screen, then close viewer |
+| Viewer | Esc | Zoom to fit, then exit full screen, then close viewer |
 | Anywhere | ⇧⌘R | Show in Finder |
 
 ## Viewer controls
@@ -39,4 +43,5 @@ The open folder is watched. Photos added or removed outside the app show up imme
 
 - Thumbnails use the embedded preview when it's big enough (instant for RAW), decoded in parallel and cached.
 - The viewer decodes at screen resolution, not full sensor resolution, and prefetches the next 4 photos in your direction of travel.
+- Zooming past screen resolution decodes the full-resolution image on demand.
 - RAW files show their embedded JPEG preview immediately, then swap to the full render.

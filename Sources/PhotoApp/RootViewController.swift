@@ -173,8 +173,10 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
         if let i = grid.selectedIndices.first { openViewer(at: i) }
     }
 
-    @objc func largerThumbnails(_ sender: Any?) { grid.adjustSize(by: 30) }
-    @objc func smallerThumbnails(_ sender: Any?) { grid.adjustSize(by: -30) }
+    @objc func largerThumbnails(_ sender: Any?) { isViewerOpen ? viewer.zoomIn() : grid.adjustSize(by: 30) }
+    @objc func smallerThumbnails(_ sender: Any?) { isViewerOpen ? viewer.zoomOut() : grid.adjustSize(by: -30) }
+    @objc func actualSize(_ sender: Any?) { viewer.zoomToActualSize() }
+    @objc func zoomToFit(_ sender: Any?) { viewer.zoomToFit() }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
@@ -183,7 +185,12 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
         case #selector(openViewer(_:)): return !isViewerOpen && !grid.selectedIndices.isEmpty
         case #selector(removeFolder(_:)): return sidebar.selectedFolder != nil
         case #selector(reloadFolder(_:)): return model.folder != nil
-        case #selector(largerThumbnails(_:)), #selector(smallerThumbnails(_:)): return !isViewerOpen
+        case #selector(largerThumbnails(_:)), #selector(smallerThumbnails(_:)):
+            menuItem.title = isViewerOpen
+                ? (menuItem.action == #selector(largerThumbnails(_:)) ? "Zoom In" : "Zoom Out")
+                : (menuItem.action == #selector(largerThumbnails(_:)) ? "Larger Thumbnails" : "Smaller Thumbnails")
+            return true
+        case #selector(actualSize(_:)), #selector(zoomToFit(_:)): return isViewerOpen
         default: return true
         }
     }

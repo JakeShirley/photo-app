@@ -59,9 +59,9 @@ final class ViewerHUD: NSVisualEffectView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func update(name: String, index: Int, count: Int) {
+    func update(name: String, index: Int, count: Int, zoomPercent: Int?) {
         nameLabel.stringValue = name
-        countLabel.stringValue = "\(index + 1) of \(count)"
+        countLabel.stringValue = "\(index + 1) of \(count)" + (zoomPercent.map { "  ·  \($0)%" } ?? "")
         previousButton.isEnabled = index > 0
         nextButton.isEnabled = index < count - 1
     }
