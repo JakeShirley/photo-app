@@ -20,7 +20,10 @@ final class LookUpPanel: NSVisualEffectView {
     private let spinner = NSProgressIndicator()
     private let content = NSStackView()
     private let hint = NSTextField(wrappingLabelWithString: "")
+    private let appleToggle = NSButton(checkboxWithTitle: "Apple Visual Look Up", target: nil, action: nil)
+    private let appleNote = NSTextField(wrappingLabelWithString: "Off: everything stays on this Mac. On: info about the photo is sent to Apple for species, landmark and plant identification.")
     private static let innerWidth: CGFloat = 216
+    var onAppleToggle: ((Bool) -> Void)?
 
     init() {
         super.init(frame: .zero)
@@ -32,10 +35,10 @@ final class LookUpPanel: NSVisualEffectView {
         layer?.cornerRadius = 12
         layer?.masksToBounds = true
 
-        let title = NSTextField(labelWithString: "Look Up")
+        let title = NSTextField(labelWithString: "Identify")
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         title.textColor = .white
-        let badge = NSTextField(labelWithString: "On-device")
+        let badge = NSTextField(labelWithString: LookUpController.useApple ? "On-device + Apple" : "On-device")
         badge.font = .systemFont(ofSize: 10, weight: .medium)
         badge.textColor = NSColor.white.withAlphaComponent(0.5)
         spinner.style = .spinning
@@ -51,7 +54,20 @@ final class LookUpPanel: NSVisualEffectView {
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = NSColor.white.withAlphaComponent(0.6)
 
-        stack.setViews([header, content, hint], in: .top)
+        appleToggle.target = self
+        appleToggle.action = #selector(appleToggled)
+        appleToggle.state = LookUpController.useApple ? .on : .off
+        appleToggle.font = .systemFont(ofSize: 12)
+        appleToggle.contentTintColor = .white
+        appleToggle.attributedTitle = NSAttributedString(string: "Apple Visual Look Up", attributes: [
+            .foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 12)])
+        appleNote.font = .systemFont(ofSize: 10)
+        appleNote.textColor = NSColor.white.withAlphaComponent(0.5)
+        let divider = NSBox()
+        divider.boxType = .separator
+        self.badge = badge
+
+        stack.setViews([header, content, hint, divider, appleToggle, appleNote], in: .top)
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
@@ -66,7 +82,17 @@ final class LookUpPanel: NSVisualEffectView {
             header.widthAnchor.constraint(equalToConstant: Self.innerWidth),
             content.widthAnchor.constraint(equalToConstant: Self.innerWidth),
             hint.widthAnchor.constraint(equalToConstant: Self.innerWidth),
+            divider.widthAnchor.constraint(equalToConstant: Self.innerWidth),
+            appleNote.widthAnchor.constraint(equalToConstant: Self.innerWidth),
         ])
+    }
+
+    private var badge: NSTextField?
+
+    @objc private func appleToggled() {
+        let on = appleToggle.state == .on
+        badge?.stringValue = on ? "On-device + Apple" : "On-device"
+        onAppleToggle?(on)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -80,7 +106,7 @@ final class LookUpPanel: NSVisualEffectView {
         hint.isHidden = false
     }
 
-    func show(_ result: LookUpResult, text: Bool) {
+    func show(_ result: LookUpResult, text: Bool, appleLookUp: Bool = false) {
         spinner.stopAnimation(nil)
         var views: [NSView] = []
         if !result.objects.isEmpty {
@@ -92,8 +118,12 @@ final class LookUpPanel: NSVisualEffectView {
             views += result.scene.map { row($0.0, $0.1) }
         }
         content.setViews(views, in: .top)
-        hint.stringValue = text ? "Text in the photo can be selected and copied."
-            : (views.isEmpty ? "Nothing recognized." : "")
+        var notes: [String] = []
+        if appleLookUp { notes.append("Click the ✦ badge on the photo for Apple's identification.") }
+        else if LookUpController.useApple { notes.append("Apple Visual Look Up found nothing to identify.") }
+        if text { notes.append("Text in the photo can be selected and copied.") }
+        if views.isEmpty && notes.isEmpty { notes.append("Nothing recognized.") }
+        hint.stringValue = notes.joined(separator: "\n")
         hint.isHidden = hint.stringValue.isEmpty
     }
 
@@ -140,7 +170,8 @@ final class LookUpPanel: NSVisualEffectView {
 
 /// Fully on-device analysis of the shown photo: salient-object detection with per-object
 /// classification, whole-image scene labels, people/animal detection, and VisionKit text
-/// selection. Visual Look Up is deliberately not used because it queries Apple's servers.
+/// selection. Apple's Visual Look Up (which queries Apple's servers) is opt-in via `useApple`.
+/// Its results are only shown in Apple's own popup; VisionKit exposes no API to read them.
 @MainActor
 final class LookUpController: NSObject, ImageAnalysisOverlayViewDelegate {
     let overlay = ImageAnalysisOverlayView()
@@ -153,6 +184,9 @@ final class LookUpController: NSObject, ImageAnalysisOverlayViewDelegate {
     private let analyzer = ImageAnalyzer()
     private var task: Task<Void, Never>?
     private weak var analyzedImage: CGImage?
+    private var lastImage: CGImage?
+
+    nonisolated static var useApple: Bool { UserDefaults.standard.bool(forKey: "appleVisualLookUp") }
     private var detections: [Detection] = []
 
     private(set) var isActive = false
@@ -160,11 +194,24 @@ final class LookUpController: NSObject, ImageAnalysisOverlayViewDelegate {
     override init() {
         super.init()
         overlay.delegate = self
-        overlay.preferredInteractionTypes = [.textSelection, .dataDetectors]
+        updateInteractionTypes()
+        panel.onAppleToggle = { [weak self] on in
+            UserDefaults.standard.set(on, forKey: "appleVisualLookUp")
+            guard let self else { return }
+            self.updateInteractionTypes()
+            if let img = self.lastImage {
+                self.clear()
+                self.analyze(img)
+            }
+        }
         overlay.isHidden = true
         panel.isHidden = true
         boxesLayer.isHidden = true
         boxesLayer.actions = ["sublayers": NSNull()]
+    }
+
+    private func updateInteractionTypes() {
+        overlay.preferredInteractionTypes = Self.useApple ? [.textSelection, .dataDetectors, .visualLookUp] : [.textSelection, .dataDetectors]
     }
 
     func setActive(_ active: Bool) {
@@ -179,6 +226,7 @@ final class LookUpController: NSObject, ImageAnalysisOverlayViewDelegate {
         task?.cancel()
         task = nil
         analyzedImage = nil
+        lastImage = nil
         overlay.analysis = nil
         detections = []
         boxesLayer.sublayers = nil
@@ -189,10 +237,13 @@ final class LookUpController: NSObject, ImageAnalysisOverlayViewDelegate {
         guard isActive, image !== analyzedImage else { return }
         clear()
         analyzedImage = image
+        lastImage = image
         task = Task { @MainActor [weak self] in
             guard let self else { return }
             async let vision = Self.runVision(image)
-            let config = ImageAnalyzer.Configuration([.text, .machineReadableCode])
+            var types: ImageAnalyzer.AnalysisTypes = [.text, .machineReadableCode]
+            if Self.useApple { types.insert(.visualLookUp) }
+            let config = ImageAnalyzer.Configuration(types)
             let analysis = try? await self.analyzer.analyze(image, orientation: .up, configuration: config)
             let result = await vision
             guard !Task.isCancelled, self.analyzedImage === image else { return }
@@ -200,7 +251,8 @@ final class LookUpController: NSObject, ImageAnalysisOverlayViewDelegate {
             self.overlay.setContentsRectNeedsUpdate()
             self.detections = result.objects
             self.rebuildBoxes()
-            self.panel.show(result, text: analysis?.hasResults(for: .text) ?? false)
+            self.panel.show(result, text: analysis?.hasResults(for: .text) ?? false,
+                            appleLookUp: Self.useApple && (analysis?.hasResults(for: .visualLookUp) ?? false))
         }
     }
 

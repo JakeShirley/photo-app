@@ -1,6 +1,6 @@
 # Photo App
 
-A fast native macOS photo culler: add folders, skim thumbnails, view full screen, and move rejects to the Trash.
+A fast native macOS (14+) photo culler: add folders, skim thumbnails, view full screen, and move rejects to the Trash.
 
 Built with Swift + AppKit + ImageIO (hardware-accelerated JPEG/HEIC decode, native RAW support incl. Sony ARW).
 
@@ -28,7 +28,7 @@ Built with Swift + AppKit + ImageIO (hardware-accelerated JPEG/HEIC decode, nati
 | Viewer | ⌘0 / ⌘9 | Actual size / zoom to fit |
 | Viewer (zoomed) | Drag or scroll | Pan |
 | Viewer | I | Toggle the control bar |
-| Viewer | L, ⌘L, or the ✨ Identify button | Look Up: identify things in the photo |
+| Viewer | L, ⌘L, or the ⓘ✦ Identify button | Look Up: identify things in the photo |
 | Viewer | Esc | Zoom to fit, then exit full screen, then close viewer |
 | Anywhere | ⇧⌘R | Show in Finder |
 
@@ -38,9 +38,11 @@ Moving the mouse shows a small control bar (back to grid, previous/next, filenam
 
 ## Look Up
 
-Press **L** (or the gradient ✨ **Identify** button) in the viewer to label the photo, Google Lens style. Each detected object gets a box with a label (e.g. *Raptor*, *Hummingbird*, *Dog*), and a panel lists the objects plus overall scene labels with confidence. Text in photos becomes selectable.
+Press **L** (or the ⓘ✦ **Identify** button) in the viewer to label the photo, Google Lens style. Each detected object gets a box with a label (e.g. *Raptor*, *Hummingbird*, *Dog*), and a panel lists the objects plus overall scene labels with confidence. Text in photos becomes selectable.
 
-Everything runs **on-device** with Apple's Vision framework: salient-object detection, then each object is cropped and classified, plus people and animal detectors. Apple's Visual Look Up is deliberately not used because it sends queries to Apple's servers. Nothing is saved.
+Everything runs **on-device** with Apple's Vision framework: salient-object detection, then each object is cropped and classified, plus people and animal detectors. Nothing is saved.
+
+**Optional: Apple Visual Look Up.** The Identify panel has an *Apple Visual Look Up* switch (off by default). When on, info about the photo is sent to Apple, and a ✦ badge appears on recognized subjects; clicking it shows Apple's identification (e.g. *Red-tailed Hawk*), the same as in Photos or Preview. Apple only shows these results in its own popup; there's no public API to read them into the app's labels.
 
 ## Auto-refresh
 

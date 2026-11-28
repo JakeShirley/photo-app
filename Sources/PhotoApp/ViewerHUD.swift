@@ -15,7 +15,7 @@ final class ViewerHUD: NSVisualEffectView {
     private var fullScreenButton: NSButton!
     private var previousButton: NSButton!
     private var nextButton: NSButton!
-    private var lookUpButton: SparkleButton!
+    private var lookUpButton: NSButton!
 
     init() {
         super.init(frame: .zero)
@@ -31,11 +31,8 @@ final class ViewerHUD: NSVisualEffectView {
         previousButton = button("chevron.left", "Previous (←)", #selector(previousTapped))
         nextButton = button("chevron.right", "Next (→)", #selector(nextTapped))
         let trash = button("trash", "Move to Trash (⌫)", #selector(trashTapped))
-        lookUpButton = SparkleButton(title: "Identify", target: self, action: #selector(lookUpTapped))
-        lookUpButton.toolTip = "Identify objects with on-device AI (L)"
-        lookUpButton.translatesAutoresizingMaskIntoConstraints = false
-        lookUpButton.widthAnchor.constraint(equalToConstant: 92).isActive = true
-        lookUpButton.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        lookUpButton = button("info.circle", "Identify (L)", #selector(lookUpTapped))
+        lookUpButton.image = Self.infoSparkle(filled: false)
         fullScreenButton = button("arrow.up.left.and.arrow.down.right", "Full Screen (F)", #selector(fullScreenTapped))
 
         nameLabel.font = .systemFont(ofSize: 12, weight: .semibold)
@@ -50,7 +47,7 @@ final class ViewerHUD: NSVisualEffectView {
         labels.spacing = 1
         labels.widthAnchor.constraint(equalToConstant: 170).isActive = true
 
-        let stack = NSStackView(views: [grid, separator(), previousButton, labels, nextButton, separator(), trash, fullScreenButton, separator(), lookUpButton])
+        let stack = NSStackView(views: [grid, separator(), previousButton, labels, nextButton, separator(), lookUpButton, trash, fullScreenButton])
         stack.orientation = .horizontal
         stack.spacing = 6
         stack.edgeInsets = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
@@ -81,7 +78,31 @@ final class ViewerHUD: NSVisualEffectView {
     }
 
     func setLookUpActive(_ on: Bool) {
-        lookUpButton.isActive = on
+        lookUpButton.image = Self.infoSparkle(filled: on)
+    }
+
+    /// iOS Photos–style "info with sparkles" glyph: an info circle with a small sparkle at its top right.
+    private static func infoSparkle(filled: Bool) -> NSImage {
+        let cfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+        let info = NSImage(systemSymbolName: filled ? "info.circle.fill" : "info.circle", accessibilityDescription: nil)!
+            .withSymbolConfiguration(cfg)!
+        let spark = NSImage(systemSymbolName: "sparkle", accessibilityDescription: nil)!
+            .withSymbolConfiguration(.init(pointSize: 8, weight: .bold))!
+        let size = NSSize(width: info.size.width + 5, height: info.size.height + 4)
+        let img = NSImage(size: size, flipped: false) { _ in
+            info.draw(in: NSRect(x: 0, y: 0, width: info.size.width, height: info.size.height))
+            // Punch a gap around the sparkle so it reads as a separate badge.
+            let sr = NSRect(x: size.width - spark.size.width, y: size.height - spark.size.height,
+                            width: spark.size.width, height: spark.size.height)
+            NSGraphicsContext.current?.compositingOperation = .destinationOut
+            NSBezierPath(ovalIn: sr.insetBy(dx: -1.5, dy: -1.5)).fill()
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+            spark.draw(in: sr)
+            return true
+        }
+        img.isTemplate = true
+        img.accessibilityDescription = "Identify"
+        return img
     }
 
     private func button(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {
