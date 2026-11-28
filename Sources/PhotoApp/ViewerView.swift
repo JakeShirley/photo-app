@@ -25,6 +25,7 @@ final class ViewerView: NSView {
 
     private let imageLayer = CALayer()
     private let hud = ViewerHUD()
+    private let lookUp = LookUpController()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -35,13 +36,29 @@ final class ViewerView: NSView {
         imageLayer.magnificationFilter = .linear
         imageLayer.minificationFilter = .trilinear
         layer?.addSublayer(imageLayer)
+        imageLayer.addSublayer(lookUp.boxesLayer)
+
+        lookUp.overlay.frame = bounds
+        lookUp.overlay.autoresizingMask = [.width, .height]
+        addSubview(lookUp.overlay)
+        lookUp.contentsRect = { [weak self] in
+            guard let self, self.bounds.width > 0, self.bounds.height > 0 else { return CGRect(x: 0, y: 0, width: 1, height: 1) }
+            let f = self.imageLayer.frame, b = self.bounds
+            return CGRect(x: f.minX / b.width, y: (b.height - f.maxY) / b.height, width: f.width / b.width, height: f.height / b.height)
+        }
 
         hud.translatesAutoresizingMaskIntoConstraints = false
         addSubview(hud)
+        let panel = lookUp.panel
+        panel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(panel)
         NSLayoutConstraint.activate([
             hud.centerXAnchor.constraint(equalTo: centerXAnchor),
             hud.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -20),
+            panel.topAnchor.constraint(equalTo: topAnchor, constant: 36),
+            panel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
         ])
+        hud.onLookUp = { [weak self] in self?.toggleLookUp() }
         hud.onGrid = { [weak self] in self?.onClose?() }
         hud.onPrevious = { [weak self] in self?.previous() }
         hud.onNext = { [weak self] in self?.next() }
@@ -86,6 +103,7 @@ final class ViewerView: NSView {
         let url = model.photos[index]
         if let previous, previous != url { ImageLoader.shared.dropCallbacks(for: previous) }
         resetZoom(for: url)
+        lookUp.clear()
 
         let px = displayPixels
         if let img = ImageLoader.shared.cachedDisplay(url, maxPixels: px) {
@@ -111,6 +129,17 @@ final class ViewerView: NSView {
         imageLayer.contents = img
         shownIsFinal = final
         applyGeometry(animated: false)
+        if final { lookUp.analyze(img) }
+    }
+
+    // MARK: Look Up
+
+    func toggleLookUp() {
+        lookUp.setActive(!lookUp.isActive)
+        hud.setLookUpActive(lookUp.isActive)
+        if lookUp.isActive, shownIsFinal, let obj = imageLayer.contents {
+            lookUp.analyze(obj as! CGImage)
+        }
     }
 
     // MARK: Zoom
@@ -189,6 +218,10 @@ final class ViewerView: NSView {
         CATransaction.setAnimationDuration(0.2)
         imageLayer.frame = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
         imageLayer.magnificationFilter = zoom > actualSizeZoom * 2 ? .nearest : .linear
+        if lookUp.isActive {
+            lookUp.layoutBoxes()
+            lookUp.overlay.setContentsRectNeedsUpdate()
+        }
         CATransaction.commit()
     }
 
@@ -265,6 +298,7 @@ final class ViewerView: NSView {
         default:
             switch event.charactersIgnoringModifiers?.lowercased() {
             case "f": window?.toggleFullScreen(nil)
+            case "l": toggleLookUp()
             case "i": showInfo.toggle(); showInfo ? revealHUD() : setHUDVisible(false)
             default: super.keyDown(with: event)
             }

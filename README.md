@@ -28,12 +28,19 @@ Built with Swift + AppKit + ImageIO (hardware-accelerated JPEG/HEIC decode, nati
 | Viewer | ⌘0 / ⌘9 | Actual size / zoom to fit |
 | Viewer (zoomed) | Drag or scroll | Pan |
 | Viewer | I | Toggle the control bar |
+| Viewer | L or ✦ button | Look Up: identify things in the photo |
 | Viewer | Esc | Zoom to fit, then exit full screen, then close viewer |
 | Anywhere | ⇧⌘R | Show in Finder |
 
 ## Viewer controls
 
 Moving the mouse shows a small control bar (back to grid, previous/next, filename and position, trash, full screen). It fades out after a few seconds.
+
+## Look Up
+
+Press **L** (or the sparkle-magnifier button) in the viewer to label the photo, Google Lens style. Each detected object gets a box with a label (e.g. *Raptor*, *Hummingbird*, *Dog*), and a panel lists the objects plus overall scene labels with confidence. Text in photos becomes selectable.
+
+Everything runs **on-device** with Apple's Vision framework: salient-object detection, then each object is cropped and classified, plus people and animal detectors. Apple's Visual Look Up is deliberately not used because it sends queries to Apple's servers. Nothing is saved.
 
 ## Auto-refresh
 

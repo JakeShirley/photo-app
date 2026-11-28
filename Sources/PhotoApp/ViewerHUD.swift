@@ -7,6 +7,7 @@ final class ViewerHUD: NSVisualEffectView {
     var onNext: (() -> Void)?
     var onTrash: (() -> Void)?
     var onFullScreen: (() -> Void)?
+    var onLookUp: (() -> Void)?
 
     private(set) var isHovered = false
     private let nameLabel = NSTextField(labelWithString: "")
@@ -14,6 +15,7 @@ final class ViewerHUD: NSVisualEffectView {
     private var fullScreenButton: NSButton!
     private var previousButton: NSButton!
     private var nextButton: NSButton!
+    private var lookUpButton: NSButton!
 
     init() {
         super.init(frame: .zero)
@@ -29,6 +31,7 @@ final class ViewerHUD: NSVisualEffectView {
         previousButton = button("chevron.left", "Previous (←)", #selector(previousTapped))
         nextButton = button("chevron.right", "Next (→)", #selector(nextTapped))
         let trash = button("trash", "Move to Trash (⌫)", #selector(trashTapped))
+        lookUpButton = button("sparkle.magnifyingglass", "Look Up (L)", #selector(lookUpTapped))
         fullScreenButton = button("arrow.up.left.and.arrow.down.right", "Full Screen (F)", #selector(fullScreenTapped))
 
         nameLabel.font = .systemFont(ofSize: 12, weight: .semibold)
@@ -43,7 +46,7 @@ final class ViewerHUD: NSVisualEffectView {
         labels.spacing = 1
         labels.widthAnchor.constraint(equalToConstant: 170).isActive = true
 
-        let stack = NSStackView(views: [grid, separator(), previousButton, labels, nextButton, separator(), trash, fullScreenButton])
+        let stack = NSStackView(views: [grid, separator(), previousButton, labels, nextButton, separator(), lookUpButton, trash, fullScreenButton])
         stack.orientation = .horizontal
         stack.spacing = 6
         stack.edgeInsets = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
@@ -73,8 +76,13 @@ final class ViewerHUD: NSVisualEffectView {
         fullScreenButton.toolTip = on ? "Exit Full Screen (F)" : "Full Screen (F)"
     }
 
+    func setLookUpActive(_ on: Bool) {
+        lookUpButton.contentTintColor = on ? .controlAccentColor : .white
+    }
+
     private func button(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)!
+        let image = (NSImage(systemSymbolName: symbol, accessibilityDescription: tip)
+            ?? NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: tip)!)
             .withSymbolConfiguration(.init(pointSize: 14, weight: .medium))!
         let b = NSButton(image: image, target: self, action: action)
         b.isBordered = false
@@ -104,6 +112,7 @@ final class ViewerHUD: NSVisualEffectView {
     @objc private func nextTapped() { onNext?() }
     @objc private func trashTapped() { onTrash?() }
     @objc private func fullScreenTapped() { onFullScreen?() }
+    @objc private func lookUpTapped() { onLookUp?() }
 
     // Clicks on the bar background must not reach the viewer (double-click toggles full screen).
     override func mouseDown(with event: NSEvent) {}
