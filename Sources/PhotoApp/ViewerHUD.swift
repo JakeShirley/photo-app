@@ -15,7 +15,7 @@ final class ViewerHUD: NSVisualEffectView {
     private var fullScreenButton: NSButton!
     private var previousButton: NSButton!
     private var nextButton: NSButton!
-    private var lookUpButton: NSButton!
+    private var lookUpButton: SparkleButton!
 
     init() {
         super.init(frame: .zero)
@@ -31,17 +31,11 @@ final class ViewerHUD: NSVisualEffectView {
         previousButton = button("chevron.left", "Previous (←)", #selector(previousTapped))
         nextButton = button("chevron.right", "Next (→)", #selector(nextTapped))
         let trash = button("trash", "Move to Trash (⌫)", #selector(trashTapped))
-        lookUpButton = button("sparkle.magnifyingglass", "Look Up (L)", #selector(lookUpTapped))
-        lookUpButton.title = "Look Up"
-        lookUpButton.imagePosition = .imageLeading
-        lookUpButton.font = .systemFont(ofSize: 12, weight: .semibold)
-        lookUpButton.attributedTitle = NSAttributedString(string: " Look Up", attributes: [
-            .foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 12, weight: .semibold)])
-        lookUpButton.constraints.filter { $0.firstAttribute == .width }.forEach { $0.isActive = false }
-        lookUpButton.wantsLayer = true
-        lookUpButton.layer?.cornerRadius = 7
-        lookUpButton.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        lookUpButton = SparkleButton(title: "Identify", target: self, action: #selector(lookUpTapped))
+        lookUpButton.toolTip = "Identify objects with on-device AI (L)"
+        lookUpButton.translatesAutoresizingMaskIntoConstraints = false
         lookUpButton.widthAnchor.constraint(equalToConstant: 92).isActive = true
+        lookUpButton.heightAnchor.constraint(equalToConstant: 28).isActive = true
         fullScreenButton = button("arrow.up.left.and.arrow.down.right", "Full Screen (F)", #selector(fullScreenTapped))
 
         nameLabel.font = .systemFont(ofSize: 12, weight: .semibold)
@@ -56,7 +50,7 @@ final class ViewerHUD: NSVisualEffectView {
         labels.spacing = 1
         labels.widthAnchor.constraint(equalToConstant: 170).isActive = true
 
-        let stack = NSStackView(views: [grid, separator(), previousButton, labels, nextButton, separator(), lookUpButton, trash, fullScreenButton])
+        let stack = NSStackView(views: [grid, separator(), previousButton, labels, nextButton, separator(), trash, fullScreenButton, separator(), lookUpButton])
         stack.orientation = .horizontal
         stack.spacing = 6
         stack.edgeInsets = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
@@ -87,7 +81,7 @@ final class ViewerHUD: NSVisualEffectView {
     }
 
     func setLookUpActive(_ on: Bool) {
-        lookUpButton.layer?.backgroundColor = (on ? NSColor.controlAccentColor : NSColor.white.withAlphaComponent(0.14)).cgColor
+        lookUpButton.isActive = on
     }
 
     private func button(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {
