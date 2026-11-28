@@ -23,9 +23,17 @@ Built with Swift + AppKit + ImageIO (hardware-accelerated JPEG/HEIC decode, nati
 | Viewer | ← → ↑ ↓ / Space / trackpad swipe / scroll | Previous / next |
 | Viewer | Home / End | First / last |
 | Viewer | F, ⌃⌘F, double-click | Toggle full screen |
-| Viewer | I | Toggle filename overlay |
+| Viewer | I | Toggle the control bar |
 | Viewer | Esc | Exit full screen, then close viewer |
 | Anywhere | ⇧⌘R | Show in Finder |
+
+## Viewer controls
+
+Moving the mouse shows a small control bar (back to grid, previous/next, filename and position, trash, full screen). It fades out after a few seconds.
+
+## Auto-refresh
+
+The open folder is watched. Photos added or removed outside the app show up immediately, without losing your selection or place. Files still being copied appear once they finish.
 
 ## Performance notes
 

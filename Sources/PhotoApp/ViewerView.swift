@@ -14,10 +14,10 @@ final class ViewerView: NSView {
     private var showInfo = true
     private var scrollAccumulator: CGFloat = 0
     private var scrollConsumed = false
-    private var hideCursorTimer: Timer?
+    private var hideTimer: Timer?
 
     private let imageLayer = CALayer()
-    private let infoLayer = CATextLayer()
+    private let hud = ViewerHUD()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -30,15 +30,21 @@ final class ViewerView: NSView {
         imageLayer.minificationFilter = .trilinear
         layer?.addSublayer(imageLayer)
 
-        infoLayer.actions = noAnim.merging(["string": NSNull(), "opacity": NSNull()]) { $1 }
-        infoLayer.fontSize = 13
-        infoLayer.font = NSFont.systemFont(ofSize: 13, weight: .medium)
-        infoLayer.foregroundColor = NSColor.white.cgColor
-        infoLayer.backgroundColor = NSColor.black.withAlphaComponent(0.55).cgColor
-        infoLayer.cornerRadius = 8
-        infoLayer.alignmentMode = .center
-        infoLayer.truncationMode = .middle
-        layer?.addSublayer(infoLayer)
+        hud.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(hud)
+        NSLayoutConstraint.activate([
+            hud.centerXAnchor.constraint(equalTo: centerXAnchor),
+            hud.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -20),
+        ])
+        hud.onGrid = { [weak self] in self?.onClose?() }
+        hud.onPrevious = { [weak self] in self?.previous() }
+        hud.onNext = { [weak self] in self?.next() }
+        hud.onTrash = { [weak self] in guard let self else { return }; self.onTrash?(self.index) }
+        hud.onFullScreen = { [weak self] in self?.window?.toggleFullScreen(nil) }
+    }
+
+    override var isHidden: Bool {
+        didSet { if !isHidden && oldValue { revealHUD() } }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -48,7 +54,6 @@ final class ViewerView: NSView {
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        infoLayer.contentsScale = window?.backingScaleFactor ?? 2
         if !isHidden { show(index) }
     }
 
@@ -57,15 +62,8 @@ final class ViewerView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         imageLayer.frame = bounds
-        layoutInfo()
         CATransaction.commit()
-    }
-
-    private func layoutInfo() {
-        let text = (infoLayer.string as? String) ?? ""
-        let width = min(bounds.width - 40, (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium)]).width + 28)
-        infoLayer.frame = NSRect(x: (bounds.width - width) / 2, y: 18, width: width, height: 26)
-        infoLayer.opacity = showInfo ? 1 : 0
+        hud.setFullScreen(window?.styleMask.contains(.fullScreen) == true)
     }
 
     /// Max pixel dimension needed to fill this screen at native resolution.
@@ -124,12 +122,22 @@ final class ViewerView: NSView {
 
     private func updateInfo() {
         guard let url = currentURL else { return }
-        infoLayer.string = "\(url.lastPathComponent)    \(index + 1) / \(model.photos.count)"
-        layoutInfo()
+        hud.update(name: url.lastPathComponent, index: index, count: model.photos.count)
     }
 
     func next() { direction = 1; if index < model.photos.count - 1 { show(index + 1) } else { NSSound.beep() } }
     func previous() { direction = -1; if index > 0 { show(index - 1) } else { NSSound.beep() } }
+
+    /// Keeps showing the same photo after the folder changed on disk.
+    func modelUpdated(previous url: URL?) {
+        if model.photos.isEmpty { onClose?(); return }
+        if let url, let i = model.index(of: url) {
+            index = i
+            updateInfo()
+        } else {
+            show(min(index, model.photos.count - 1))
+        }
+    }
 
     /// Called by the owner after the model removed photos while the viewer is open.
     func modelChanged() {
@@ -156,7 +164,7 @@ final class ViewerView: NSView {
         default:
             switch event.charactersIgnoringModifiers?.lowercased() {
             case "f": window?.toggleFullScreen(nil)
-            case "i": showInfo.toggle(); layoutInfo()
+            case "i": showInfo.toggle(); showInfo ? revealHUD() : setHUDVisible(false)
             default: super.keyDown(with: event)
             }
         }
@@ -185,16 +193,26 @@ final class ViewerView: NSView {
         if event.clickCount == 2 { window?.toggleFullScreen(nil) }
     }
 
-    override func mouseMoved(with event: NSEvent) {
-        NSCursor.unhide()
-        scheduleCursorHide()
+    override func mouseMoved(with event: NSEvent) { revealHUD() }
+
+    /// Shows the controls, then fades them (and the cursor, in full screen) after a pause.
+    private func revealHUD() {
+        if showInfo { setHUDVisible(true) }
+        hideTimer?.invalidate()
+        hideTimer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: false) { [weak self] _ in
+            guard let self, !self.isHidden else { return }
+            if self.hud.isHovered { self.revealHUD(); return }
+            self.setHUDVisible(false)
+            if self.window?.styleMask.contains(.fullScreen) == true { NSCursor.setHiddenUntilMouseMoves(true) }
+        }
     }
 
-    private func scheduleCursorHide() {
-        hideCursorTimer?.invalidate()
-        hideCursorTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { [weak self] _ in
-            guard let self, !self.isHidden, self.window?.styleMask.contains(.fullScreen) == true else { return }
-            NSCursor.setHiddenUntilMouseMoves(true)
+    private func setHUDVisible(_ visible: Bool) {
+        let target: CGFloat = visible ? 1 : 0
+        guard hud.alphaValue != target else { return }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = visible ? 0.15 : 0.4
+            hud.animator().alphaValue = target
         }
     }
 

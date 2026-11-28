@@ -53,6 +53,14 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
             self.updateSubtitle()
             if self.isViewerOpen { self.viewer.modelChanged() }
         }
+        model.onUpdate = { [weak self] old, removed, inserted in
+            guard let self else { return }
+            let current = self.isViewerOpen && self.viewer.index < old.count ? old[self.viewer.index] : nil
+            removed.forEach { ImageLoader.shared.evict(old[$0]) }
+            self.grid.update(old: old, removed: removed, inserted: inserted)
+            self.updateSubtitle()
+            if self.isViewerOpen { self.viewer.modelUpdated(previous: current) }
+        }
         model.onError = { [weak self] message in
             guard let window = self?.view.window else { return }
             let alert = NSAlert()

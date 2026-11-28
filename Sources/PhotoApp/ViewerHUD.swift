@@ -1,0 +1,119 @@
+import AppKit
+
+/// Floating control bar shown at the bottom of the viewer.
+final class ViewerHUD: NSVisualEffectView {
+    var onGrid: (() -> Void)?
+    var onPrevious: (() -> Void)?
+    var onNext: (() -> Void)?
+    var onTrash: (() -> Void)?
+    var onFullScreen: (() -> Void)?
+
+    private(set) var isHovered = false
+    private let nameLabel = NSTextField(labelWithString: "")
+    private let countLabel = NSTextField(labelWithString: "")
+    private var fullScreenButton: NSButton!
+    private var previousButton: NSButton!
+    private var nextButton: NSButton!
+
+    init() {
+        super.init(frame: .zero)
+        material = .hudWindow
+        blendingMode = .withinWindow
+        state = .active
+        appearance = NSAppearance(named: .vibrantDark)
+        wantsLayer = true
+        layer?.cornerRadius = 12
+        layer?.masksToBounds = true
+
+        let grid = button("square.grid.2x2", "Back to Grid (Esc)", #selector(gridTapped))
+        previousButton = button("chevron.left", "Previous (←)", #selector(previousTapped))
+        nextButton = button("chevron.right", "Next (→)", #selector(nextTapped))
+        let trash = button("trash", "Move to Trash (⌫)", #selector(trashTapped))
+        fullScreenButton = button("arrow.up.left.and.arrow.down.right", "Full Screen (F)", #selector(fullScreenTapped))
+
+        nameLabel.font = .systemFont(ofSize: 12, weight: .semibold)
+        nameLabel.textColor = .white
+        nameLabel.lineBreakMode = .byTruncatingMiddle
+        nameLabel.alignment = .center
+        countLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        countLabel.textColor = NSColor.white.withAlphaComponent(0.65)
+        countLabel.alignment = .center
+        let labels = NSStackView(views: [nameLabel, countLabel])
+        labels.orientation = .vertical
+        labels.spacing = 1
+        labels.widthAnchor.constraint(equalToConstant: 170).isActive = true
+
+        let stack = NSStackView(views: [grid, separator(), previousButton, labels, nextButton, separator(), trash, fullScreenButton])
+        stack.orientation = .horizontal
+        stack.spacing = 6
+        stack.edgeInsets = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func update(name: String, index: Int, count: Int) {
+        nameLabel.stringValue = name
+        countLabel.stringValue = "\(index + 1) of \(count)"
+        previousButton.isEnabled = index > 0
+        nextButton.isEnabled = index < count - 1
+    }
+
+    func setFullScreen(_ on: Bool) {
+        let symbol = on ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+        fullScreenButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
+        fullScreenButton.toolTip = on ? "Exit Full Screen (F)" : "Full Screen (F)"
+    }
+
+    private func button(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)!
+            .withSymbolConfiguration(.init(pointSize: 14, weight: .medium))!
+        let b = NSButton(image: image, target: self, action: action)
+        b.isBordered = false
+        b.refusesFirstResponder = true
+        b.contentTintColor = .white
+        b.toolTip = tip
+        b.setAccessibilityLabel(tip)
+        b.translatesAutoresizingMaskIntoConstraints = false
+        b.widthAnchor.constraint(equalToConstant: 30).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 30).isActive = true
+        return b
+    }
+
+    private func separator() -> NSView {
+        let v = NSBox()
+        v.boxType = .custom
+        v.borderWidth = 0
+        v.fillColor = NSColor.white.withAlphaComponent(0.2)
+        v.translatesAutoresizingMaskIntoConstraints = false
+        v.widthAnchor.constraint(equalToConstant: 1).isActive = true
+        v.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        return v
+    }
+
+    @objc private func gridTapped() { onGrid?() }
+    @objc private func previousTapped() { onPrevious?() }
+    @objc private func nextTapped() { onNext?() }
+    @objc private func trashTapped() { onTrash?() }
+    @objc private func fullScreenTapped() { onFullScreen?() }
+
+    // Clicks on the bar background must not reach the viewer (double-click toggles full screen).
+    override func mouseDown(with event: NSEvent) {}
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+}

@@ -168,6 +168,23 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource, NS
         if next >= 0 { select(next) }
     }
 
+    /// Applies an on-disk change without disturbing scroll position or selection.
+    func update(old: [URL], removed: IndexSet, inserted: IndexSet) {
+        if old.isEmpty { reload(); return }
+        let selectedURLs = collectionView.selectionIndexPaths.map { old[$0.item] }
+        let firstSelected = collectionView.selectionIndexPaths.map(\.item).min()
+        collectionView.performBatchUpdates({
+            collectionView.deleteItems(at: Set(removed.map { IndexPath(item: $0, section: 0) }))
+            collectionView.insertItems(at: Set(inserted.map { IndexPath(item: $0, section: 0) }))
+        })
+        var keep = Set(selectedURLs.compactMap { model.index(of: $0) }.map { IndexPath(item: $0, section: 0) })
+        if keep.isEmpty, let firstSelected, !model.photos.isEmpty {
+            keep = [IndexPath(item: min(firstSelected, model.photos.count - 1), section: 0)]
+        }
+        collectionView.selectionIndexPaths = keep
+        updateEmptyState()
+    }
+
     func select(_ index: Int) {
         guard index >= 0 && index < model.photos.count else { return }
         let ip = IndexPath(item: index, section: 0)
