@@ -26,6 +26,8 @@ final class ViewerView: NSView {
     private let imageLayer = CALayer()
     private let hud = ViewerHUD()
     private let lookUp = LookUpController()
+    private let toast = NSTextField(labelWithString: "")
+    private var toastTimer: Timer?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -36,7 +38,6 @@ final class ViewerView: NSView {
         imageLayer.magnificationFilter = .linear
         imageLayer.minificationFilter = .trilinear
         layer?.addSublayer(imageLayer)
-        imageLayer.addSublayer(lookUp.boxesLayer)
 
         lookUp.overlay.frame = bounds
         lookUp.overlay.autoresizingMask = [.width, .height]
@@ -49,15 +50,24 @@ final class ViewerView: NSView {
 
         hud.translatesAutoresizingMaskIntoConstraints = false
         addSubview(hud)
-        let panel = lookUp.panel
-        panel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(panel)
+        toast.font = .systemFont(ofSize: 13, weight: .medium)
+        toast.textColor = .white
+        toast.wantsLayer = true
+        toast.drawsBackground = true
+        toast.backgroundColor = NSColor.black.withAlphaComponent(0.6)
+        toast.alignment = .center
+        toast.alphaValue = 0
+        toast.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(toast)
         NSLayoutConstraint.activate([
             hud.centerXAnchor.constraint(equalTo: centerXAnchor),
             hud.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -20),
-            panel.topAnchor.constraint(equalTo: topAnchor, constant: 36),
-            panel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            toast.centerXAnchor.constraint(equalTo: centerXAnchor),
+            toast.bottomAnchor.constraint(equalTo: hud.topAnchor, constant: -12),
         ])
+        lookUp.onResult = { [weak self] found in
+            if !found { self?.flash("Nothing to look up in this photo") }
+        }
         hud.onLookUp = { [weak self] in self?.toggleLookUp() }
         hud.onGrid = { [weak self] in self?.onClose?() }
         hud.onPrevious = { [weak self] in self?.previous() }
@@ -133,6 +143,16 @@ final class ViewerView: NSView {
     }
 
     // MARK: Look Up
+
+    private func flash(_ message: String) {
+        toast.stringValue = "  \(message)  "
+        toast.layer?.cornerRadius = 6
+        toast.alphaValue = 1
+        toastTimer?.invalidate()
+        toastTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { [weak self] _ in
+            NSAnimationContext.runAnimationGroup { $0.duration = 0.4; self?.toast.animator().alphaValue = 0 }
+        }
+    }
 
     func toggleLookUp() {
         lookUp.setActive(!lookUp.isActive)
@@ -218,10 +238,7 @@ final class ViewerView: NSView {
         CATransaction.setAnimationDuration(0.2)
         imageLayer.frame = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
         imageLayer.magnificationFilter = zoom > actualSizeZoom * 2 ? .nearest : .linear
-        if lookUp.isActive {
-            lookUp.layoutBoxes()
-            lookUp.overlay.setContentsRectNeedsUpdate()
-        }
+        if lookUp.isActive { lookUp.overlay.setContentsRectNeedsUpdate() }
         CATransaction.commit()
     }
 

@@ -38,11 +38,7 @@ Moving the mouse shows a small control bar (back to grid, previous/next, filenam
 
 ## Look Up
 
-Press **L** (or the ⓘ✦ **Identify** button) in the viewer to label the photo, Google Lens style. Each detected object gets a box with a label (e.g. *Raptor*, *Hummingbird*, *Dog*), and a panel lists the objects plus overall scene labels with confidence. Text in photos becomes selectable.
-
-Everything runs **on-device** with Apple's Vision framework: salient-object detection, then each object is cropped and classified, plus people and animal detectors. Nothing is saved.
-
-**Optional: Apple Visual Look Up.** The Identify panel has an *Apple Visual Look Up* switch (off by default). When on, info about the photo is sent to Apple, and a ✦ badge appears on recognized subjects; clicking it shows Apple's identification (e.g. *Red-tailed Hawk*), the same as in Photos or Preview. Apple only shows these results in its own popup; there's no public API to read them into the app's labels.
+Press **L** (or the ⓘ✦ **Identify** button) in the viewer. Apple's Visual Look Up places its ✦ bubble on recognized subjects (birds, animals, plants, landmarks, art). Click it to see what it is, e.g. *Red-tailed Hawk*. This sends info about the photo to Apple, the same as Photos and Preview. Nothing is saved.
 
 ## Auto-refresh
 
