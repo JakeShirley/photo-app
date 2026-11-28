@@ -32,6 +32,16 @@ final class ViewerHUD: NSVisualEffectView {
         nextButton = button("chevron.right", "Next (→)", #selector(nextTapped))
         let trash = button("trash", "Move to Trash (⌫)", #selector(trashTapped))
         lookUpButton = button("sparkle.magnifyingglass", "Look Up (L)", #selector(lookUpTapped))
+        lookUpButton.title = "Look Up"
+        lookUpButton.imagePosition = .imageLeading
+        lookUpButton.font = .systemFont(ofSize: 12, weight: .semibold)
+        lookUpButton.attributedTitle = NSAttributedString(string: " Look Up", attributes: [
+            .foregroundColor: NSColor.white, .font: NSFont.systemFont(ofSize: 12, weight: .semibold)])
+        lookUpButton.constraints.filter { $0.firstAttribute == .width }.forEach { $0.isActive = false }
+        lookUpButton.wantsLayer = true
+        lookUpButton.layer?.cornerRadius = 7
+        lookUpButton.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        lookUpButton.widthAnchor.constraint(equalToConstant: 92).isActive = true
         fullScreenButton = button("arrow.up.left.and.arrow.down.right", "Full Screen (F)", #selector(fullScreenTapped))
 
         nameLabel.font = .systemFont(ofSize: 12, weight: .semibold)
@@ -77,7 +87,7 @@ final class ViewerHUD: NSVisualEffectView {
     }
 
     func setLookUpActive(_ on: Bool) {
-        lookUpButton.contentTintColor = on ? .controlAccentColor : .white
+        lookUpButton.layer?.backgroundColor = (on ? NSColor.controlAccentColor : NSColor.white.withAlphaComponent(0.14)).cgColor
     }
 
     private func button(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {

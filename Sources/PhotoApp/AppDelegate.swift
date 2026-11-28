@@ -71,6 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Open Viewer", #selector(RootViewController.openViewer(_:)), "\r"),
             item("Larger Thumbnails", #selector(RootViewController.largerThumbnails(_:)), "="),
             item("Smaller Thumbnails", #selector(RootViewController.smallerThumbnails(_:)), "-"),
+            item("Look Up", #selector(RootViewController.lookUp(_:)), "l"),
+            .separator(),
             item("Actual Size", #selector(RootViewController.actualSize(_:)), "0"),
             item("Zoom to Fit", #selector(RootViewController.zoomToFit(_:)), "9"),
             .separator(),

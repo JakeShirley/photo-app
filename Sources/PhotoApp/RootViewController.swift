@@ -175,6 +175,10 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
 
     @objc func largerThumbnails(_ sender: Any?) { isViewerOpen ? viewer.zoomIn() : grid.adjustSize(by: 30) }
     @objc func smallerThumbnails(_ sender: Any?) { isViewerOpen ? viewer.zoomOut() : grid.adjustSize(by: -30) }
+    @objc func lookUp(_ sender: Any?) {
+        if !isViewerOpen { openViewer(sender) }
+        if isViewerOpen { viewer.toggleLookUp() }
+    }
     @objc func actualSize(_ sender: Any?) { viewer.zoomToActualSize() }
     @objc func zoomToFit(_ sender: Any?) { viewer.zoomToFit() }
 
@@ -191,6 +195,7 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
                 : (menuItem.action == #selector(largerThumbnails(_:)) ? "Larger Thumbnails" : "Smaller Thumbnails")
             return true
         case #selector(actualSize(_:)), #selector(zoomToFit(_:)): return isViewerOpen
+        case #selector(lookUp(_:)): return isViewerOpen || !grid.selectedIndices.isEmpty
         default: return true
         }
     }

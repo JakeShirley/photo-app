@@ -28,7 +28,7 @@ Built with Swift + AppKit + ImageIO (hardware-accelerated JPEG/HEIC decode, nati
 | Viewer | ⌘0 / ⌘9 | Actual size / zoom to fit |
 | Viewer (zoomed) | Drag or scroll | Pan |
 | Viewer | I | Toggle the control bar |
-| Viewer | L or ✦ button | Look Up: identify things in the photo |
+| Viewer | L, ⌘L, or the "Look Up" button | Look Up: identify things in the photo |
 | Viewer | Esc | Zoom to fit, then exit full screen, then close viewer |
 | Anywhere | ⇧⌘R | Show in Finder |
 
