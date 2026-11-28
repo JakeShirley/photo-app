@@ -121,9 +121,7 @@ final class ViewerView: NSView {
         let url = model.photos[index]
         if let previous, previous != url { ImageLoader.shared.dropCallbacks(for: previous) }
         resetZoom(for: url)
-        lookUp.clear()
-        gemini.clear()
-        hideToast()
+        if previous != url { stopIdentify() }
 
         let px = displayPixels
         if let img = ImageLoader.shared.cachedDisplay(url, maxPixels: px) {
@@ -176,16 +174,10 @@ final class ViewerView: NSView {
 
     private var identifyActive: Bool { gemini.isActive || lookUp.isActive }
 
-    /// Identify uses Gemini when an API key is set; without one it asks for a key and,
+    /// Identify (current photo only) uses Gemini when an API key is set; without one it asks for a key and,
     /// if declined, falls back to Apple Visual Look Up.
     func toggleLookUp() {
-        if identifyActive {
-            gemini.setActive(false)
-            lookUp.setActive(false)
-            hideToast()
-            hud.setLookUpActive(false)
-            return
-        }
+        if identifyActive { stopIdentify(); return }
         if GeminiKey.value != nil {
             activate(gemini: true)
         } else if let window {
@@ -194,6 +186,14 @@ final class ViewerView: NSView {
                 self?.window?.makeFirstResponder(self)
             }
         }
+    }
+
+    /// Identify runs on demand for the current photo only; moving to another photo turns it off.
+    private func stopIdentify() {
+        gemini.setActive(false)
+        lookUp.setActive(false)
+        hideToast()
+        hud.setLookUpActive(false)
     }
 
     private func activate(gemini useGemini: Bool) {
