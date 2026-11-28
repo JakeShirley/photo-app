@@ -97,6 +97,7 @@ enum GeminiError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .http(429, _): return "Gemini rate limit reached — try again in a minute"
+        case .http(500, _), .http(503, _): return "Gemini is overloaded right now — try again shortly"
         case .http(400, let m) where m.localizedCaseInsensitiveContains("API key"): return "Gemini rejected the API key"
         case .http(403, _): return "Gemini rejected the API key"
         case .http(let code, _): return "Gemini error \(code)"
@@ -106,7 +107,8 @@ enum GeminiError: LocalizedError {
 }
 
 enum GeminiClient {
-    static let model = "gemini-4-hydrogen"
+    /// Free-tier models, best first. Later ones are used when earlier ones are overloaded.
+    static let models = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
     static let maxPixels = 1536
 
     private static let prompt = """
@@ -134,7 +136,30 @@ enum GeminiClient {
         ],
     ]
 
-    static func identify(_ image: CGImage, key: String) async throws -> [Identification] {
+    /// Tries each model with a short backoff on transient errors (overload/rate limit).
+    /// `onRetry` reports progress so the UI can say it's still working.
+    static func identify(_ image: CGImage, key: String, onRetry: @escaping @MainActor (String) -> Void = { _ in }) async throws -> [Identification] {
+        var lastError: Error = GeminiError.empty
+        for (i, model) in models.enumerated() {
+            for attempt in 0..<2 {
+                do {
+                    return try await identify(image, key: key, model: model)
+                } catch GeminiError.http(let code, let body) where [429, 500, 503, 504].contains(code) {
+                    lastError = GeminiError.http(code, body)
+                    try Task.checkCancellation()
+                    let next = attempt == 0 ? "retrying…" : (i + 1 < models.count ? "trying another model…" : "")
+                    if !next.isEmpty { await onRetry("Gemini is busy, \(next)") }
+                    if attempt == 0 { try await Task.sleep(nanoseconds: 1_500_000_000) }
+                } catch GeminiError.http(404, let body) {
+                    lastError = GeminiError.http(404, body)
+                    break
+                }
+            }
+        }
+        throw lastError
+    }
+
+    static func identify(_ image: CGImage, key: String, model: String) async throws -> [Identification] {
         guard let jpeg = jpegData(image) else { throw GeminiError.empty }
         let body: [String: Any] = [
             "contents": [[
@@ -348,7 +373,10 @@ final class GeminiLookUp {
         onStatus?("Identifying…")
         task = Task { @MainActor [weak self] in
             do {
-                let found = try await GeminiClient.identify(image, key: key)
+                let found = try await GeminiClient.identify(image, key: key) { [weak self] msg in
+                    guard let self, self.currentURL == url else { return }
+                    self.onStatus?(msg)
+                }
                 guard let self, !Task.isCancelled, self.currentURL == url else { return }
                 self.cache[url] = found
                 self.show(found)

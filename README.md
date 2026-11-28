@@ -38,7 +38,7 @@ Moving the mouse shows a small control bar (back to grid, previous/next, filenam
 
 ## Identify (Gemini)
 
-Press **L** (or the ⓘ✦ **Identify** button) in the viewer to identify the current photo; it turns off when you move to another photo. The photo is sent to Google Gemini (`gemini-4-hydrogen`, free tier), which names its subjects as specifically as it can (e.g. *Red-tailed Hawk*, *Buteo jamaicensis*). A small bubble appears on each subject; click it for the name, a short description and a web-search link. Bubbles follow zoom and pan.
+Press **L** (or the ⓘ✦ **Identify** button) in the viewer to identify the current photo; it turns off when you move to another photo. The photo is sent to Google Gemini (`gemini-4-hydrogen` on the free tier, falling back to `gemini-3.8-flash` and `gemini-3.5-flash-lite` when it is overloaded), which names its subjects as specifically as it can (e.g. *Red-tailed Hawk*, *Buteo jamaicensis*). A small bubble appears on each subject; click it for the name, a short description and a web-search link. Bubbles follow zoom and pan.
 
 - **API key:** the first time you press Identify you'll be asked for a key (free at [aistudio.google.com/apikey](https://aistudio.google.com/apikey)). It's stored in the Keychain; change or remove it via *Photo App → Gemini API Key…*.
 - **Privacy:** a 1536px JPEG copy is sent only when you press Identify, and results are kept in memory for the session only. On Gemini's free tier Google may use what you send to improve its products.
