@@ -66,6 +66,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         submenu("Edit", [
             item("Undo Move to Trash", #selector(RootViewController.undoTrash(_:)), "z"),
             .separator(),
+            item("Cut", #selector(NSText.cut(_:)), "x"),
+            item("Copy", #selector(NSText.copy(_:)), "c"),
+            item("Paste", #selector(NSText.paste(_:)), "v"),
+            .separator(),
             item("Move to Trash", #selector(RootViewController.trashSelection(_:)), "\u{8}"),
             item("Select All", #selector(NSResponder.selectAll(_:)), "a"),
         ])
