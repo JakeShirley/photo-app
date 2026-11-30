@@ -29,7 +29,8 @@ final class ThumbnailItem: NSCollectionViewItem {
 
     private let imageLayer = CALayer()
     private let label = NSTextField(labelWithString: "")
-    private var url: URL?
+    private let panoBadge = NSTextField(labelWithString: "")
+    private(set) var url: URL?
     private var op: Operation?
 
     override func loadView() {
@@ -52,7 +53,36 @@ final class ThumbnailItem: NSCollectionViewItem {
             label.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -4),
             label.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -3),
         ])
+
+        panoBadge.font = .systemFont(ofSize: 10, weight: .semibold)
+        panoBadge.textColor = .white
+        panoBadge.wantsLayer = true
+        panoBadge.layer?.backgroundColor = NSColor.systemPurple.withAlphaComponent(0.85).cgColor
+        panoBadge.layer?.cornerRadius = 4
+        panoBadge.isHidden = true
+        panoBadge.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(panoBadge)
+        NSLayoutConstraint.activate([
+            panoBadge.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 10),
+            panoBadge.topAnchor.constraint(equalTo: v.topAnchor, constant: 10),
+        ])
         view = v
+    }
+
+    /// Marks the photo as frame `position` of a `count`-frame panorama sweep (nil hides the badge).
+    func setPanorama(_ info: (position: Int, count: Int)?) {
+        guard let info else { panoBadge.isHidden = true; return }
+        let text = NSMutableAttributedString()
+        if let symbol = NSImage(systemSymbolName: "pano", accessibilityDescription: "Panorama") {
+            let attachment = NSTextAttachment()
+            attachment.image = symbol.withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
+            text.append(NSAttributedString(attachment: attachment))
+        }
+        text.append(NSAttributedString(string: " \(info.position)/\(info.count) "))
+        text.addAttributes([.foregroundColor: NSColor.white, .font: panoBadge.font!], range: NSRange(location: 0, length: text.length))
+        panoBadge.attributedStringValue = text
+        panoBadge.toolTip = "Panorama frame \(info.position) of \(info.count) — Stitch Panorama (⇧⌘P) to combine"
+        panoBadge.isHidden = false
     }
 
     override func viewDidLayout() {
@@ -82,6 +112,7 @@ final class ThumbnailItem: NSCollectionViewItem {
         op = nil
         url = nil
         imageLayer.contents = nil
+        panoBadge.isHidden = true
     }
 
     override var isSelected: Bool {
@@ -192,6 +223,12 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource, NS
         collectionView.scrollToItems(at: [ip], scrollPosition: .nearestHorizontalEdge)
     }
 
+    func refreshPanoramaBadges() {
+        for case let item as ThumbnailItem in collectionView.visibleItems() {
+            item.setPanorama(item.url.flatMap { model.panoramaPosition(of: $0) })
+        }
+    }
+
     func focus() { view.window?.makeFirstResponder(collectionView) }
 
     func adjustSize(by delta: CGFloat) {
@@ -214,7 +251,9 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource, NS
 
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
         let item = collectionView.makeItem(withIdentifier: ThumbnailItem.id, for: indexPath) as! ThumbnailItem
-        item.configure(model.photos[indexPath.item])
+        let url = model.photos[indexPath.item]
+        item.configure(url)
+        item.setPanorama(model.panoramaPosition(of: url))
         return item
     }
 }

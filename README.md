@@ -31,6 +31,7 @@ Built with Swift + AppKit + ImageIO (hardware-accelerated JPEG/HEIC decode, nati
 | Viewer | L, ⌘L, or the ⓘ✦ Identify button | Look Up: identify things in the photo |
 | Viewer | Esc | Zoom to fit, then exit full screen, then close viewer |
 | Anywhere | ⇧⌘R | Show in Finder |
+| Grid & viewer | ⇧⌘P | Stitch Panorama |
 
 ## Viewer controls
 
@@ -43,6 +44,14 @@ Press **L** (or the ⓘ✦ **Identify** button) in the viewer to identify the cu
 - **API key:** the first time you press Identify you'll be asked for a key (free at [aistudio.google.com/apikey](https://aistudio.google.com/apikey)). It's stored in the Keychain; change or remove it via *Photo App → Gemini API Key…*.
 - **Privacy:** a 1536px JPEG copy is sent only when you press Identify, and results are kept in memory for the session only. On Gemini's free tier Google may use what you send to improve its products.
 - **No key?** Cancel the prompt to use Apple Visual Look Up instead.
+
+## Panoramas
+
+Photos that look like the frames of a panorama sweep get a purple **pano 2/5** badge in the grid. A sweep is a run of photos shot moments apart (¼ s – 30 s) with the same camera, lens and size, where each frame overlaps the next with a clear sideways (or up/down) shift. Bursts and near-duplicates aren't flagged.
+
+**File → Stitch Panorama** (⇧⌘P) combines the sweep containing the selected photo (or the photo open in the viewer). To stitch frames that weren't detected, select two or more photos first. The panorama is saved next to the originals as *&lt;first frame&gt; Panorama.jpg*, with the first frame's date, camera and GPS, and gets selected when it's done.
+
+Stitching projects the frames onto a cylinder using the EXIF 35mm-equivalent focal length, aligns neighbours, evens out exposure differences, blends the seams and crops to a clean rectangle. It handles single-row sweeps in either direction. Hold the camera level and rotate it in place for the best results; multi-row grids and strong parallax aren't supported.
 
 ## Auto-refresh
 

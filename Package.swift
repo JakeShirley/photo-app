@@ -5,6 +5,8 @@ let package = Package(
     name: "PhotoApp",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "PhotoApp", path: "Sources/PhotoApp")
+        .target(name: "PanoramaKit", path: "Sources/PanoramaKit"),
+        .executableTarget(name: "PhotoApp", dependencies: ["PanoramaKit"], path: "Sources/PhotoApp"),
+        .testTarget(name: "PanoramaKitTests", dependencies: ["PanoramaKit"], path: "Tests/PanoramaKitTests"),
     ]
 )
