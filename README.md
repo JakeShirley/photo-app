@@ -31,8 +31,7 @@ Built with Swift + AppKit + ImageIO (hardware-accelerated JPEG/HEIC decode, nati
 | Viewer | L, ⌘L, or the ⓘ✦ Identify button | Look Up: identify things in the photo |
 | Viewer | Esc | Zoom to fit, then exit full screen, then close viewer |
 | Anywhere | ⇧⌘R | Show in Finder |
-| Anywhere | ⌥⌘P or the sidebar's pano button | Find Panoramas: select the next detected panorama |
-| Grid & viewer | ⇧⌘P | Stitch Panorama |
+| Anywhere | ⌥⌘P or the sidebar's pano button | Enter / leave Panorama Stitching |
 
 ## Viewer controls
 
@@ -48,9 +47,11 @@ Press **L** (or the ⓘ✦ **Identify** button) in the viewer to identify the cu
 
 ## Panoramas
 
-Photos that look like the frames of a panorama sweep get a purple **pano 2/5** badge in the grid. A sweep is a run of three or more photos, panned in one direction, shot moments apart (¼ s – 30 s) with the same camera, lens and size, where each frame overlaps the next with a clear sideways (or up/down) shift. Bursts and near-duplicates aren't flagged. The **pano** button at the bottom of the sidebar shows how many were found in the folder; click it (or press ⌥⌘P) to select each one in turn.
+Panorama stitching has its own mode, separate from browsing. Press ⌥⌘P (**View → Panorama Stitching**) or click the **pano** button at the bottom of the sidebar, which shows how many panoramas were found in the folder. The browser is replaced by a list of the detected sweeps, each showing its frames in shooting order with a **Stitch** button. Click a frame to leave it out (click again to bring it back). Press **Done** (or Esc, or ⌥⌘P) to go back to browsing.
 
-**File → Stitch Panorama** (⇧⌘P) combines the sweep containing the selected photo (or the photo open in the viewer). To stitch frames that weren't detected, select two or more photos first. The panorama is saved next to the originals as *&lt;first frame&gt; Panorama.jpg*, with the first frame's date, camera and GPS, and gets selected when it's done.
+A sweep is a run of three or more photos, panned in one direction, shot moments apart (¼ s – 30 s) with the same camera, lens and size, where each frame overlaps the next with a clear sideways (or up/down) shift. Bursts and near-duplicates aren't flagged. To stitch frames that weren't detected, select two or more photos in the browser before entering the mode; they're listed first as **Selected Photos**.
+
+The panorama is saved next to the originals as *&lt;first frame&gt; Panorama.jpg*, with the first frame's date, camera and GPS. Its row then offers a **Show** button that returns to the browser with the new panorama selected.
 
 Stitching projects the frames onto a cylinder using the EXIF 35mm-equivalent focal length, aligns neighbours, evens out exposure differences, blends the seams and crops to a clean rectangle. It handles single-row sweeps in either direction. Hold the camera level and rotate it in place for the best results; multi-row grids and strong parallax aren't supported.
 

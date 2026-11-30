@@ -5,6 +5,8 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
     private let split = NSSplitViewController()
     private let sidebar = SidebarViewController()
     private let grid = GridViewController()
+    private let panorama = PanoramaViewController()
+    private let content = NSViewController()
     private let viewer = ViewerView(frame: .zero)
     private var viewerEnteredFullScreen = false
     private var stitchJob: PanoramaStitchJob?
@@ -12,6 +14,7 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
     private var pendingReveal: URL?
 
     private var isViewerOpen: Bool { !viewer.isHidden }
+    private var isPanoramaMode: Bool { !panorama.view.isHidden }
 
     override func loadView() {
         view = NSView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820))
@@ -21,12 +24,22 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
         super.viewDidLoad()
         grid.model = model
         viewer.model = model
+        panorama.model = model
+
+        content.view = NSView()
+        for child in [grid, panorama] {
+            content.addChild(child)
+            child.view.frame = content.view.bounds
+            child.view.autoresizingMask = [.width, .height]
+            content.view.addSubview(child.view)
+        }
+        panorama.view.isHidden = true
 
         let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
         sidebarItem.minimumThickness = 170
         sidebarItem.maximumThickness = 360
         split.addSplitViewItem(sidebarItem)
-        split.addSplitViewItem(NSSplitViewItem(viewController: grid))
+        split.addSplitViewItem(NSSplitViewItem(viewController: content))
         split.splitView.autosaveName = "MainSplit"
         addChild(split)
         split.view.frame = view.bounds
@@ -41,12 +54,14 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
         sidebar.onSelect = { [weak self] url in
             guard let self, url != self.model.folder || url == nil else { return }
             self.closeViewer()
+            self.panorama.manualFrames = []
             self.model.load(folder: url)
             self.view.window?.title = url.map { FileManager.default.displayName(atPath: $0.path) } ?? "Photo App"
         }
         model.onReload = { [weak self] in
             guard let self else { return }
             self.grid.reload()
+            self.panorama.reload()
             self.updateSubtitle()
             if self.isViewerOpen { self.viewer.modelChanged() }
             self.revealPending()
@@ -54,6 +69,7 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
         model.onRemove = { [weak self] removed in
             guard let self else { return }
             self.grid.removed(removed)
+            self.panorama.reload()
             self.updateSubtitle()
             if self.isViewerOpen { self.viewer.modelChanged() }
         }
@@ -62,14 +78,15 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
             let current = self.isViewerOpen && self.viewer.index < old.count ? old[self.viewer.index] : nil
             removed.forEach { ImageLoader.shared.evict(old[$0]) }
             self.grid.update(old: old, removed: removed, inserted: inserted)
+            self.panorama.reload()
             self.updateSubtitle()
             if self.isViewerOpen { self.viewer.modelUpdated(previous: current) }
             self.revealPending()
         }
         model.onPanoramasChanged = { [weak self] in
             guard let self else { return }
-            self.grid.refreshPanoramaBadges()
-            self.sidebar.setPanoramaCount(self.model.panoramas.count)
+            self.updatePanoramaState()
+            self.panorama.reload()
         }
         model.onError = { [weak self] message in
             guard let window = self?.view.window else { return }
@@ -81,17 +98,19 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
         grid.onTrash = { [weak self] in self?.trash($0) }
         viewer.onClose = { [weak self] in self?.closeViewer() }
         viewer.onTrash = { [weak self] in self?.trash([$0]) }
+        panorama.onDone = { [weak self] in self?.exitPanoramaMode(revealing: $0) }
+        panorama.onStitch = { [weak self] frames, completion in self?.stitch(frames, completion: completion) }
     }
 
     private func updateSubtitle() {
         let n = model.photos.count
-        view.window?.subtitle = model.folder == nil ? "" : "\(n) photo\(n == 1 ? "" : "s")"
+        view.window?.subtitle = model.folder == nil ? "" : isPanoramaMode ? "Panorama Stitching" : "\(n) photo\(n == 1 ? "" : "s")"
     }
 
     // MARK: Viewer
 
     func openViewer(at index: Int) {
-        guard index >= 0 && index < model.photos.count else { return }
+        guard !isPanoramaMode, index >= 0 && index < model.photos.count else { return }
         viewer.isHidden = false
         setChromeHidden(true)
         viewer.show(index)
@@ -135,54 +154,64 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
         if isViewerOpen { viewer.show(i) } else { grid.select(i) }
     }
 
-    // MARK: Panoramas
+    // MARK: Panorama Stitching mode
 
-    /// What Stitch Panorama would combine: the selected photos when several are selected,
-    /// otherwise the detected sweep containing the current photo.
-    private func panoramaCandidate(ordered: Bool) -> [URL]? {
-        if isViewerOpen {
-            return viewer.currentURL.flatMap(model.panorama(containing:))
-        }
-        let selected = grid.selectedIndices.compactMap { $0 < model.photos.count ? model.photos[$0] : nil }
-        if selected.count >= 2 { return ordered ? PanoramaStitchJob.shootingOrder(selected) : selected }
-        return selected.first.flatMap(model.panorama(containing:))
+    private func updatePanoramaState() {
+        sidebar.setPanoramaState(count: model.panoramas.count, active: isPanoramaMode)
     }
 
-    /// Selects the next detected panorama sweep after the current selection, wrapping around.
-    @objc func findPanorama(_ sender: Any?) {
-        let groups = model.panoramas.map { IndexSet($0.compactMap(model.index(of:))) }.filter { !$0.isEmpty }
-            .sorted { $0.first! < $1.first! }
-        guard !groups.isEmpty else { NSSound.beep(); return }
-        if isViewerOpen { closeViewer() }
-        let current = grid.selectedIndices
-        let after = current.isEmpty ? -1 : (groups.first { $0 == current }?.last ?? current.first!)
-        let next = groups.first { $0.first! > after } ?? groups[0]
-        grid.select(next)
+    @objc func togglePanoramaMode(_ sender: Any?) {
+        isPanoramaMode ? exitPanoramaMode(revealing: nil) : enterPanoramaMode()
+        updatePanoramaState()
+    }
+
+    /// Swaps the browser for the stitching view. Two or more selected photos are offered as an
+    /// extra sweep, so frames that weren't detected can still be stitched.
+    private func enterPanoramaMode() {
+        guard !isPanoramaMode else { return }
+        closeViewer()
+        let selected = grid.selectedIndices.compactMap { $0 < model.photos.count ? model.photos[$0] : nil }
+        panorama.manualFrames = selected.count >= 2 ? PanoramaStitchJob.shootingOrder(selected) : []
+        grid.view.isHidden = true
+        panorama.view.isHidden = false
+        panorama.reload()
+        updatePanoramaState()
+        updateSubtitle()
+        panorama.focus()
+    }
+
+    private func exitPanoramaMode(revealing url: URL?) {
+        guard isPanoramaMode, stitchJob == nil else { return }
+        panorama.view.isHidden = true
+        grid.view.isHidden = false
+        panorama.manualFrames = []
+        updatePanoramaState()
+        updateSubtitle()
+        if let url {
+            pendingReveal = url
+            revealPending()
+        }
         grid.focus()
     }
 
-    @objc func stitchPanorama(_ sender: Any?) {
-        guard stitchJob == nil, let window = view.window else { return }
-        guard let urls = panoramaCandidate(ordered: true) else {
-            NSSound.beep()
-            return
-        }
-        let job = PanoramaStitchJob(urls: urls)
+    private func stitch(_ frames: [URL], completion: @escaping (URL?) -> Void) {
+        guard stitchJob == nil, let window = view.window else { completion(nil); return }
+        let job = PanoramaStitchJob(urls: frames)
         stitchJob = job
         job.run(in: window) { [weak self] outcome in
             guard let self else { return }
             self.stitchJob = nil
             switch outcome {
             case .success(let url)?:
-                self.pendingReveal = url
-                self.revealPending()
+                completion(url)
             case .failure(let error)?:
+                completion(nil)
                 let alert = NSAlert()
                 alert.messageText = "Couldn't stitch the panorama"
                 alert.informativeText = error.localizedDescription
                 alert.beginSheetModal(for: window)
             case nil:
-                break
+                completion(nil)
             }
         }
     }
@@ -256,6 +285,14 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
     @objc func zoomToFit(_ sender: Any?) { viewer.zoomToFit() }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(togglePanoramaMode(_:)) {
+            menuItem.state = isPanoramaMode ? .on : .off
+            return stitchJob == nil
+        }
+        // Browsing commands don't apply while stitching.
+        let modeless: Set<Selector?> = [#selector(addFolder(_:)), #selector(removeFolder(_:)), #selector(reloadFolder(_:)),
+                                        #selector(showInFinder(_:)), #selector(setGeminiKey(_:))]
+        if isPanoramaMode && !modeless.contains(menuItem.action) { return false }
         switch menuItem.action {
         case #selector(undoTrash(_:)): return model.canUndo
         case #selector(trashSelection(_:)): return isViewerOpen || !grid.selectedIndices.isEmpty
@@ -269,8 +306,6 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
             return true
         case #selector(actualSize(_:)), #selector(zoomToFit(_:)): return isViewerOpen
         case #selector(lookUp(_:)): return isViewerOpen || !grid.selectedIndices.isEmpty
-        case #selector(findPanorama(_:)): return !model.panoramas.isEmpty
-        case #selector(stitchPanorama(_:)): return stitchJob == nil && panoramaCandidate(ordered: false) != nil
         default: return true
         }
     }

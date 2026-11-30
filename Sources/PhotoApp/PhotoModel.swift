@@ -60,12 +60,13 @@ final class PhotoModel {
     /// Called after the folder changed on disk: the previous list, removed (old) and inserted (new) indices.
     var onUpdate: ((_ old: [URL], _ removed: IndexSet, _ inserted: IndexSet) -> Void)?
     var onError: ((String) -> Void)?
-    /// Called when the detected panorama groups changed.
+    /// Called when the detected panorama groups or detection state changed.
     var onPanoramasChanged: (() -> Void)?
 
     /// Runs of photos that look like panorama sweeps, each in shooting order.
     private(set) var panoramas: [[URL]] = []
-    private var panoramaIndex: [URL: (group: Int, position: Int)] = [:]
+    /// True while panorama detection is running for the current photos.
+    private(set) var isDetectingPanoramas = false
     private let panoramaDetector = PanoramaDetector()
     private var detection: CancellationFlag?
 
@@ -77,6 +78,7 @@ final class PhotoModel {
         let gen = generation
         watch(folder)
         detection?.cancel()
+        isDetectingPanoramas = false
         setPanoramas([])
         guard let folder else {
             photos = []
@@ -198,20 +200,12 @@ final class PhotoModel {
 
     // MARK: Panoramas
 
-    /// The detected panorama sweep containing `url`, in shooting order.
-    func panorama(containing url: URL) -> [URL]? {
-        panoramaIndex[url].map { panoramas[$0.group] }
-    }
-
-    /// 1-based position of `url` within its panorama sweep, and the sweep's length.
-    func panoramaPosition(of url: URL) -> (position: Int, count: Int)? {
-        panoramaIndex[url].map { ($0.position + 1, panoramas[$0.group].count) }
-    }
-
     private func detectPanoramas() {
         detection?.cancel()
         let flag = CancellationFlag()
         detection = flag
+        isDetectingPanoramas = true
+        onPanoramasChanged?()
         let photos = self.photos, detector = panoramaDetector
         DispatchQueue.global(qos: .utility).async {
             let groups = detector.detect(photos, isCancelled: { flag.isCancelled })
@@ -219,18 +213,14 @@ final class PhotoModel {
                 guard !flag.isCancelled else { return }
                 // Drop anything removed while detection was running.
                 let present = Set(self.photos)
+                self.isDetectingPanoramas = false
                 self.setPanoramas(groups.map { $0.filter(present.contains) }.filter { $0.count >= 2 })
             }
         }
     }
 
     private func setPanoramas(_ groups: [[URL]]) {
-        guard groups != panoramas else { return }
         panoramas = groups
-        panoramaIndex = [:]
-        for (g, urls) in groups.enumerated() {
-            for (p, url) in urls.enumerated() { panoramaIndex[url] = (g, p) }
-        }
         onPanoramasChanged?()
     }
 }
