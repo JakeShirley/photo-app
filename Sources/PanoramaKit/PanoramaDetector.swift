@@ -15,6 +15,8 @@ public final class PanoramaDetector: @unchecked Sendable {
         public var maxCrossShift = 0.3
         /// Minimum correlation of the overlapping parts.
         public var minScore = 0.6
+        /// Fewest frames that count as a sweep (pairs are too easily a panned subject).
+        public var minFrames = 3
         /// Long side of the copies compared.
         public var side = 320
         public init() {}
@@ -24,11 +26,18 @@ public final class PanoramaDetector: @unchecked Sendable {
 
     private let lock = NSLock()
     private var infoCache: [URL: (stamp: Date?, info: PhotoInfo?)] = [:]
-    private var pairCache: [String: PanAxis?] = [:]
+    private var pairCache: [String: Step?] = [:]
+
+    /// How the camera moved between two neighbouring frames.
+    struct Step: Equatable {
+        var axis: PanAxis
+        /// Whether the scene moved towards negative coordinates (camera panned right/down).
+        var forward: Bool
+    }
 
     public init() {}
 
-    /// Groups of two or more photos that look like panorama sweeps, each in shooting order.
+    /// Groups of photos that look like panorama sweeps, each in shooting order.
     /// Blocking; call off the main thread. Results for unchanged files are cached.
     public func detect(_ urls: [URL], isCancelled: () -> Bool = { false }) -> [[URL]] {
         var infos: [PhotoInfo] = []
@@ -36,24 +45,29 @@ public final class PanoramaDetector: @unchecked Sendable {
             if isCancelled() { return [] }
             if let info = info(for: url) { infos.append(info) }
         }
+        let runs = Self.sequences(infos, criteria: criteria)
+        let steps = pairSteps(runs.flatMap { zip($0, $0.dropFirst()).map { ($0, $1) } }, isCancelled: isCancelled)
+        if isCancelled() { return [] }
+
         var groups: [[URL]] = []
-        for run in Self.sequences(infos, criteria: criteria) {
+        var k = 0
+        for run in runs {
             var current: [PhotoInfo] = [run[0]]
-            var currentAxis: PanAxis?
-            for (a, b) in zip(run, run.dropFirst()) {
-                if isCancelled() { return [] }
-                let axis = pairAxis(a, b)
-                if let axis, currentAxis == nil || currentAxis == axis {
+            var direction: Step?
+            func flush() { if current.count >= criteria.minFrames { groups.append(current.map(\.url)) } }
+            for b in run.dropFirst() {
+                let step = steps[k]
+                k += 1
+                if let step, direction == nil || direction == step {
                     current.append(b)
-                    currentAxis = axis
+                    direction = step
                 } else {
-                    if current.count >= 2 { groups.append(current.map(\.url)) }
+                    flush()
                     current = [b]
-                    currentAxis = nil
-                    // A rejected pair still lets `b` start a new sweep with the next frame.
+                    direction = nil
                 }
             }
-            if current.count >= 2 { groups.append(current.map(\.url)) }
+            flush()
         }
         return groups
     }
@@ -117,20 +131,52 @@ public final class PanoramaDetector: @unchecked Sendable {
         return info
     }
 
-    private func pairAxis(_ a: PhotoInfo, _ b: PhotoInfo) -> PanAxis? {
-        let key = "\(a.url.path)|\(b.url.path)|\(Self.stamp(a.url)?.timeIntervalSince1970 ?? 0)|\(Self.stamp(b.url)?.timeIntervalSince1970 ?? 0)"
+    private func pairKey(_ a: PhotoInfo, _ b: PhotoInfo) -> String {
+        "\(a.url.path)|\(b.url.path)|\(Self.stamp(a.url)?.timeIntervalSince1970 ?? 0)|\(Self.stamp(b.url)?.timeIntervalSince1970 ?? 0)"
+    }
+
+    /// The camera step for each pair, decoding every photo at most once and working in parallel.
+    private func pairSteps(_ pairs: [(PhotoInfo, PhotoInfo)], isCancelled: () -> Bool) -> [Step?] {
+        let keys = pairs.map { pairKey($0.0, $0.1) }
         lock.lock()
-        if let cached = pairCache[key] { lock.unlock(); return cached }
+        var results = keys.map { pairCache[$0] }
         lock.unlock()
-        var axis: PanAxis?
-        if let ga = gray(a.url), let gb = gray(b.url), ga.width == gb.width, ga.height == gb.height,
-           let alignment = Registration.align(ga, gb, minOverlap: 0.08) {
-            axis = Self.classify(alignment, width: ga.width, height: ga.height, criteria: criteria)
+        let todo = results.indices.filter { results[$0] == nil }
+        guard !todo.isEmpty else { return results.map { $0! } }
+
+        var needed: [URL] = []
+        var seen = Set<URL>()
+        for i in todo { for u in [pairs[i].0.url, pairs[i].1.url] where seen.insert(u).inserted { needed.append(u) } }
+        var grays = [GrayImage?](repeating: nil, count: needed.count)
+        let cancelled = CancelBox()
+        grays.withUnsafeMutableBufferPointer { buf in
+            DispatchQueue.concurrentPerform(iterations: needed.count) { i in
+                if cancelled.value { return }
+                if isCancelled() { cancelled.value = true; return }
+                buf[i] = gray(needed[i])
+            }
+        }
+        if cancelled.value { return results.map { $0 ?? nil } }
+        let index = Dictionary(uniqueKeysWithValues: needed.enumerated().map { ($1, $0) })
+
+        var computed = [Step?](repeating: nil, count: todo.count)
+        computed.withUnsafeMutableBufferPointer { buf in
+            DispatchQueue.concurrentPerform(iterations: todo.count) { j in
+                let (a, b) = pairs[todo[j]]
+                guard let ga = grays[index[a.url]!], let gb = grays[index[b.url]!], ga.width == gb.width, ga.height == gb.height,
+                      let alignment = Registration.align(ga, gb, minOverlap: 0.08),
+                      let axis = Self.classify(alignment, width: ga.width, height: ga.height, criteria: criteria)
+                else { return }
+                buf[j] = Step(axis: axis, forward: (axis == .horizontal ? alignment.dx : alignment.dy) > 0)
+            }
         }
         lock.lock()
-        pairCache[key] = axis
+        for (j, i) in todo.enumerated() {
+            results[i] = .some(computed[j])
+            pairCache[keys[i]] = .some(computed[j])
+        }
         lock.unlock()
-        return axis
+        return results.map { $0! }
     }
 
     private func gray(_ url: URL) -> GrayImage? {
@@ -140,5 +186,14 @@ public final class PanoramaDetector: @unchecked Sendable {
             return GrayImage(embedded)
         }
         return ImageDecoding.decode(url, maxPixels: side).flatMap(GrayImage.init)
+    }
+}
+
+private final class CancelBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flag = false
+    var value: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return flag }
+        set { lock.lock(); flag = newValue; lock.unlock() }
     }
 }

@@ -48,7 +48,7 @@ Press **L** (or the ⓘ✦ **Identify** button) in the viewer to identify the cu
 
 ## Panoramas
 
-Photos that look like the frames of a panorama sweep get a purple **pano 2/5** badge in the grid. A sweep is a run of photos shot moments apart (¼ s – 30 s) with the same camera, lens and size, where each frame overlaps the next with a clear sideways (or up/down) shift. Bursts and near-duplicates aren't flagged. The **pano** button at the bottom of the sidebar shows how many were found in the folder; click it (or press ⌥⌘P) to select each one in turn.
+Photos that look like the frames of a panorama sweep get a purple **pano 2/5** badge in the grid. A sweep is a run of three or more photos, panned in one direction, shot moments apart (¼ s – 30 s) with the same camera, lens and size, where each frame overlaps the next with a clear sideways (or up/down) shift. Bursts and near-duplicates aren't flagged. The **pano** button at the bottom of the sidebar shows how many were found in the folder; click it (or press ⌥⌘P) to select each one in turn.
 
 **File → Stitch Panorama** (⇧⌘P) combines the sweep containing the selected photo (or the photo open in the viewer). To stitch frames that weren't detected, select two or more photos first. The panorama is saved next to the originals as *&lt;first frame&gt; Panorama.jpg*, with the first frame's date, camera and GPS, and gets selected when it's done.
 
