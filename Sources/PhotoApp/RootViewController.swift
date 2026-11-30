@@ -7,6 +7,9 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
     private let grid = GridViewController()
     private let viewer = ViewerView(frame: .zero)
     private var viewerEnteredFullScreen = false
+    private var stitchJob: PanoramaStitchJob?
+    /// A newly written file to select once the folder watcher picks it up.
+    private var pendingReveal: URL?
 
     private var isViewerOpen: Bool { !viewer.isHidden }
 
@@ -46,6 +49,7 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
             self.grid.reload()
             self.updateSubtitle()
             if self.isViewerOpen { self.viewer.modelChanged() }
+            self.revealPending()
         }
         model.onRemove = { [weak self] removed in
             guard let self else { return }
@@ -60,6 +64,12 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
             self.grid.update(old: old, removed: removed, inserted: inserted)
             self.updateSubtitle()
             if self.isViewerOpen { self.viewer.modelUpdated(previous: current) }
+            self.revealPending()
+        }
+        model.onPanoramasChanged = { [weak self] in
+            guard let self else { return }
+            self.grid.refreshPanoramaBadges()
+            self.sidebar.setPanoramaCount(self.model.panoramas.count)
         }
         model.onError = { [weak self] message in
             guard let window = self?.view.window else { return }
@@ -117,6 +127,64 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
         let removed = model.trash(indices)
         urls.forEach { ImageLoader.shared.evict($0) }
         if removed.isEmpty { NSSound.beep() }
+    }
+
+    private func revealPending() {
+        guard let url = pendingReveal, let i = model.index(of: url) else { return }
+        pendingReveal = nil
+        if isViewerOpen { viewer.show(i) } else { grid.select(i) }
+    }
+
+    // MARK: Panoramas
+
+    /// What Stitch Panorama would combine: the selected photos when several are selected,
+    /// otherwise the detected sweep containing the current photo.
+    private func panoramaCandidate(ordered: Bool) -> [URL]? {
+        if isViewerOpen {
+            return viewer.currentURL.flatMap(model.panorama(containing:))
+        }
+        let selected = grid.selectedIndices.compactMap { $0 < model.photos.count ? model.photos[$0] : nil }
+        if selected.count >= 2 { return ordered ? PanoramaStitchJob.shootingOrder(selected) : selected }
+        return selected.first.flatMap(model.panorama(containing:))
+    }
+
+    /// Selects the next detected panorama sweep after the current selection, wrapping around.
+    @objc func findPanorama(_ sender: Any?) {
+        let groups = model.panoramas.map { IndexSet($0.compactMap(model.index(of:))) }.filter { !$0.isEmpty }
+            .sorted { $0.first! < $1.first! }
+        guard !groups.isEmpty else { NSSound.beep(); return }
+        if isViewerOpen { closeViewer() }
+        let current = grid.selectedIndices
+        let after = current.isEmpty ? -1 : (groups.first { $0 == current }?.last ?? current.first!)
+        let next = groups.first { $0.first! > after } ?? groups[0]
+        grid.select(next)
+        grid.focus()
+    }
+
+    @objc func stitchPanorama(_ sender: Any?) {
+        guard stitchJob == nil, let window = view.window else { return }
+        guard let urls = panoramaCandidate(ordered: true) else {
+            NSSound.beep()
+            return
+        }
+        let job = PanoramaStitchJob(urls: urls)
+        stitchJob = job
+        job.run(in: window) { [weak self] outcome in
+            guard let self else { return }
+            self.stitchJob = nil
+            switch outcome {
+            case .success(let url)?:
+                self.pendingReveal = url
+                self.revealPending()
+            case .failure(let error)?:
+                let alert = NSAlert()
+                alert.messageText = "Couldn't stitch the panorama"
+                alert.informativeText = error.localizedDescription
+                alert.beginSheetModal(for: window)
+            case nil:
+                break
+            }
+        }
     }
 
     // MARK: Window
@@ -201,6 +269,8 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
             return true
         case #selector(actualSize(_:)), #selector(zoomToFit(_:)): return isViewerOpen
         case #selector(lookUp(_:)): return isViewerOpen || !grid.selectedIndices.isEmpty
+        case #selector(findPanorama(_:)): return !model.panoramas.isEmpty
+        case #selector(stitchPanorama(_:)): return stitchJob == nil && panoramaCandidate(ordered: false) != nil
         default: return true
         }
     }

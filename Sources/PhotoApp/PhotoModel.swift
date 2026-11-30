@@ -1,4 +1,5 @@
 import Foundation
+import PanoramaKit
 
 enum PhotoScanner {
     static let extensions: Set<String> = [
@@ -59,6 +60,14 @@ final class PhotoModel {
     /// Called after the folder changed on disk: the previous list, removed (old) and inserted (new) indices.
     var onUpdate: ((_ old: [URL], _ removed: IndexSet, _ inserted: IndexSet) -> Void)?
     var onError: ((String) -> Void)?
+    /// Called when the detected panorama groups changed.
+    var onPanoramasChanged: (() -> Void)?
+
+    /// Runs of photos that look like panorama sweeps, each in shooting order.
+    private(set) var panoramas: [[URL]] = []
+    private var panoramaIndex: [URL: (group: Int, position: Int)] = [:]
+    private let panoramaDetector = PanoramaDetector()
+    private var detection: CancellationFlag?
 
     var canUndo: Bool { !undoStack.isEmpty }
 
@@ -67,6 +76,8 @@ final class PhotoModel {
         generation += 1
         let gen = generation
         watch(folder)
+        detection?.cancel()
+        setPanoramas([])
         guard let folder else {
             photos = []
             onReload?()
@@ -78,6 +89,7 @@ final class PhotoModel {
                 guard gen == self.generation else { return }
                 self.photos = found.photos
                 self.onReload?()
+                self.detectPanoramas()
                 if found.unsettled { self.scheduleRefresh(after: PhotoScanner.settleInterval) }
             }
         }
@@ -126,6 +138,7 @@ final class PhotoModel {
         let inserted = IndexSet(found.indices.filter { !oldSet.contains(found[$0]) })
         photos = found
         onUpdate?(old, removed, inserted)
+        detectPanoramas()
     }
 
     func reload() { load(folder: folder) }
@@ -151,6 +164,7 @@ final class PhotoModel {
             for i in removed.reversed() { photos.remove(at: i) }
             if !records.isEmpty { undoStack.append(records) }
             onRemove?(removed)
+            detectPanoramas()
         }
         if !failures.isEmpty { onError?("Couldn't move to Trash:\n" + failures.joined(separator: "\n")) }
         return removed
@@ -174,10 +188,57 @@ final class PhotoModel {
         if !inFolder.isEmpty {
             photos = (photos + inFolder).sorted(by: PhotoScanner.precedes)
             onReload?()
+            detectPanoramas()
         }
         if !failures.isEmpty { onError?("Couldn't restore:\n" + failures.joined(separator: "\n")) }
         return restored
     }
 
     func index(of url: URL) -> Int? { photos.firstIndex(of: url) }
+
+    // MARK: Panoramas
+
+    /// The detected panorama sweep containing `url`, in shooting order.
+    func panorama(containing url: URL) -> [URL]? {
+        panoramaIndex[url].map { panoramas[$0.group] }
+    }
+
+    /// 1-based position of `url` within its panorama sweep, and the sweep's length.
+    func panoramaPosition(of url: URL) -> (position: Int, count: Int)? {
+        panoramaIndex[url].map { ($0.position + 1, panoramas[$0.group].count) }
+    }
+
+    private func detectPanoramas() {
+        detection?.cancel()
+        let flag = CancellationFlag()
+        detection = flag
+        let photos = self.photos, detector = panoramaDetector
+        DispatchQueue.global(qos: .utility).async {
+            let groups = detector.detect(photos, isCancelled: { flag.isCancelled })
+            DispatchQueue.main.async {
+                guard !flag.isCancelled else { return }
+                // Drop anything removed while detection was running.
+                let present = Set(self.photos)
+                self.setPanoramas(groups.map { $0.filter(present.contains) }.filter { $0.count >= 2 })
+            }
+        }
+    }
+
+    private func setPanoramas(_ groups: [[URL]]) {
+        guard groups != panoramas else { return }
+        panoramas = groups
+        panoramaIndex = [:]
+        for (g, urls) in groups.enumerated() {
+            for (p, url) in urls.enumerated() { panoramaIndex[url] = (g, p) }
+        }
+        onPanoramasChanged?()
+    }
+}
+
+/// Thread-safe cancellation flag for background work.
+final class CancellationFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+    func cancel() { lock.lock(); cancelled = true; lock.unlock() }
 }
