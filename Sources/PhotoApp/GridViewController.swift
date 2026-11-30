@@ -229,6 +229,14 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource, NS
         }
     }
 
+    /// Selects `indices` and scrolls the first into view.
+    func select(_ indices: IndexSet) {
+        let paths = Set(indices.filter { $0 < model.photos.count }.map { IndexPath(item: $0, section: 0) })
+        guard let first = paths.min() else { return }
+        collectionView.selectionIndexPaths = paths
+        collectionView.scrollToItems(at: [first], scrollPosition: .centeredVertically)
+    }
+
     func focus() { view.window?.makeFirstResponder(collectionView) }
 
     func adjustSize(by delta: CGFloat) {

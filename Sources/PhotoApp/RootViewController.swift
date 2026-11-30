@@ -66,7 +66,11 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
             if self.isViewerOpen { self.viewer.modelUpdated(previous: current) }
             self.revealPending()
         }
-        model.onPanoramasChanged = { [weak self] in self?.grid.refreshPanoramaBadges() }
+        model.onPanoramasChanged = { [weak self] in
+            guard let self else { return }
+            self.grid.refreshPanoramaBadges()
+            self.sidebar.setPanoramaCount(self.model.panoramas.count)
+        }
         model.onError = { [weak self] message in
             guard let window = self?.view.window else { return }
             let alert = NSAlert()
@@ -142,6 +146,19 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
         let selected = grid.selectedIndices.compactMap { $0 < model.photos.count ? model.photos[$0] : nil }
         if selected.count >= 2 { return ordered ? PanoramaStitchJob.shootingOrder(selected) : selected }
         return selected.first.flatMap(model.panorama(containing:))
+    }
+
+    /// Selects the next detected panorama sweep after the current selection, wrapping around.
+    @objc func findPanorama(_ sender: Any?) {
+        let groups = model.panoramas.map { IndexSet($0.compactMap(model.index(of:))) }.filter { !$0.isEmpty }
+            .sorted { $0.first! < $1.first! }
+        guard !groups.isEmpty else { NSSound.beep(); return }
+        if isViewerOpen { closeViewer() }
+        let current = grid.selectedIndices
+        let after = current.isEmpty ? -1 : (groups.first { $0 == current }?.last ?? current.first!)
+        let next = groups.first { $0.first! > after } ?? groups[0]
+        grid.select(next)
+        grid.focus()
     }
 
     @objc func stitchPanorama(_ sender: Any?) {
@@ -252,6 +269,7 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
             return true
         case #selector(actualSize(_:)), #selector(zoomToFit(_:)): return isViewerOpen
         case #selector(lookUp(_:)): return isViewerOpen || !grid.selectedIndices.isEmpty
+        case #selector(findPanorama(_:)): return !model.panoramas.isEmpty
         case #selector(stitchPanorama(_:)): return stitchJob == nil && panoramaCandidate(ordered: false) != nil
         default: return true
         }

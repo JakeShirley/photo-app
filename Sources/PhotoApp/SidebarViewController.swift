@@ -8,6 +8,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     var onSelect: ((URL?) -> Void)?
 
     private let tableView = NSTableView()
+    private let panoramaButton = NSButton(title: "", target: nil, action: #selector(RootViewController.findPanorama(_:)))
 
     var selectedFolder: URL? {
         let row = tableView.selectedRow
@@ -43,7 +44,16 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             b.isBordered = false
             b.translatesAutoresizingMaskIntoConstraints = false
         }
-        let bar = NSStackView(views: [add, remove])
+        panoramaButton.image = NSImage(systemSymbolName: "pano", accessibilityDescription: "Find Panoramas")
+        panoramaButton.imagePosition = .imageLeading
+        panoramaButton.bezelStyle = .smallSquare
+        panoramaButton.isBordered = false
+        panoramaButton.font = .systemFont(ofSize: 11)
+        panoramaButton.translatesAutoresizingMaskIntoConstraints = false
+        setPanoramaCount(0)
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let bar = NSStackView(views: [add, remove, spacer, panoramaButton])
         bar.orientation = .horizontal
         bar.spacing = 4
         bar.edgeInsets = NSEdgeInsets(top: 4, left: 8, bottom: 6, right: 8)
@@ -57,6 +67,8 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: bar.topAnchor),
             bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            panoramaButton.heightAnchor.constraint(equalToConstant: 22),
             bar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             add.widthAnchor.constraint(equalToConstant: 24), add.heightAnchor.constraint(equalToConstant: 22),
             remove.widthAnchor.constraint(equalToConstant: 24), remove.heightAnchor.constraint(equalToConstant: 22),
@@ -105,6 +117,14 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     }
 
     func focus() { view.window?.makeFirstResponder(tableView) }
+
+    /// Shows how many panorama sweeps were found in the open folder.
+    func setPanoramaCount(_ count: Int) {
+        panoramaButton.title = count > 0 ? " \(count)" : ""
+        panoramaButton.isEnabled = count > 0
+        panoramaButton.toolTip = count == 0 ? "No panoramas found in this folder"
+            : "Find Panoramas: select the next of \(count) panorama\(count == 1 ? "" : "s") (⌥⌘P)"
+    }
 
     private func save() {
         UserDefaults.standard.set(folders.map(\.path), forKey: Self.foldersKey)

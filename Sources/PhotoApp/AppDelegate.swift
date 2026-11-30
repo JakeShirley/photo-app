@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Reload Folder", #selector(RootViewController.reloadFolder(_:)), "r"),
             item("Show in Finder", #selector(RootViewController.showInFinder(_:)), "r", [.command, .shift]),
             .separator(),
+            item("Find Panoramas", #selector(RootViewController.findPanorama(_:)), "p", [.command, .option]),
             item("Stitch Panorama", #selector(RootViewController.stitchPanorama(_:)), "p", [.command, .shift]),
             .separator(),
             item("Close Window", #selector(NSWindow.performClose(_:)), "w"),
