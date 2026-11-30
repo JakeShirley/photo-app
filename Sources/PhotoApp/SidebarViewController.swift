@@ -8,7 +8,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     var onSelect: ((URL?) -> Void)?
 
     private let tableView = NSTableView()
-    private let panoramaButton = NSButton(title: "", target: nil, action: #selector(RootViewController.findPanorama(_:)))
+    private let panoramaButton = NSButton(title: "", target: nil, action: #selector(RootViewController.togglePanoramaMode(_:)))
 
     var selectedFolder: URL? {
         let row = tableView.selectedRow
@@ -44,13 +44,14 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             b.isBordered = false
             b.translatesAutoresizingMaskIntoConstraints = false
         }
-        panoramaButton.image = NSImage(systemSymbolName: "pano", accessibilityDescription: "Find Panoramas")
+        panoramaButton.image = NSImage(systemSymbolName: "pano", accessibilityDescription: "Panorama Stitching")
         panoramaButton.imagePosition = .imageLeading
         panoramaButton.bezelStyle = .smallSquare
         panoramaButton.isBordered = false
+        panoramaButton.setButtonType(.pushOnPushOff)
         panoramaButton.font = .systemFont(ofSize: 11)
         panoramaButton.translatesAutoresizingMaskIntoConstraints = false
-        setPanoramaCount(0)
+        setPanoramaState(count: 0, active: false)
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
         let bar = NSStackView(views: [add, remove, spacer, panoramaButton])
@@ -118,12 +119,14 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 
     func focus() { view.window?.makeFirstResponder(tableView) }
 
-    /// Shows how many panorama sweeps were found in the open folder.
-    func setPanoramaCount(_ count: Int) {
+    /// Shows how many panorama sweeps were found in the open folder and whether the mode is on.
+    func setPanoramaState(count: Int, active: Bool) {
         panoramaButton.title = count > 0 ? " \(count)" : ""
-        panoramaButton.isEnabled = count > 0
-        panoramaButton.toolTip = count == 0 ? "No panoramas found in this folder"
-            : "Find Panoramas: select the next of \(count) panorama\(count == 1 ? "" : "s") (⌥⌘P)"
+        panoramaButton.state = active ? .on : .off
+        panoramaButton.contentTintColor = active ? .controlAccentColor : nil
+        panoramaButton.toolTip = active ? "Leave Panorama Stitching (⌥⌘P)"
+            : count == 0 ? "Panorama Stitching (⌥⌘P)"
+            : "Panorama Stitching: \(count) panorama\(count == 1 ? "" : "s") found (⌥⌘P)"
     }
 
     private func save() {

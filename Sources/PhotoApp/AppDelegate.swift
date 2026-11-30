@@ -61,9 +61,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Reload Folder", #selector(RootViewController.reloadFolder(_:)), "r"),
             item("Show in Finder", #selector(RootViewController.showInFinder(_:)), "r", [.command, .shift]),
             .separator(),
-            item("Find Panoramas", #selector(RootViewController.findPanorama(_:)), "p", [.command, .option]),
-            item("Stitch Panorama", #selector(RootViewController.stitchPanorama(_:)), "p", [.command, .shift]),
-            .separator(),
             item("Close Window", #selector(NSWindow.performClose(_:)), "w"),
         ])
         submenu("Edit", [
@@ -84,6 +81,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .separator(),
             item("Actual Size", #selector(RootViewController.actualSize(_:)), "0"),
             item("Zoom to Fit", #selector(RootViewController.zoomToFit(_:)), "9"),
+            .separator(),
+            item("Panorama Stitching", #selector(RootViewController.togglePanoramaMode(_:)), "p", [.command, .option]),
             .separator(),
             item("Toggle Sidebar", #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control]),
             item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
