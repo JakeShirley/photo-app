@@ -23,6 +23,7 @@ Built with Swift + AppKit + ImageIO (hardware-accelerated JPEG/HEIC decode, nati
 | Viewer | ← → ↑ ↓ / Space / trackpad swipe / scroll | Previous / next |
 | Viewer | Home / End | First / last |
 | Viewer | F, ⌃⌘F | Toggle full screen |
+| Viewer | ⌘C | Copy Photo (File → Copy Photo or Edit → Copy). Paste the original file in Finder or the full image in an editor. |
 | Viewer | Pinch, ⌘= / ⌘−, ⌘/⌥ + scroll | Zoom in / out (at the pointer) |
 | Viewer | Double-click, two-finger double-tap | Toggle fit ↔ zoomed in at that spot |
 | Viewer | ⌘0 / ⌘9 | Actual size / zoom to fit |
