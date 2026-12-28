@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Add Folder…", #selector(RootViewController.addFolder(_:)), "o"),
             item("Remove Folder from List", #selector(RootViewController.removeFolder(_:)), ""),
             item("Reload Folder", #selector(RootViewController.reloadFolder(_:)), "r"),
+            item("Copy Photo", #selector(ViewerView.copyPhoto(_:)), ""),
             item("Show in Finder", #selector(RootViewController.showInFinder(_:)), "r", [.command, .shift]),
             .separator(),
             item("Close Window", #selector(NSWindow.performClose(_:)), "w"),

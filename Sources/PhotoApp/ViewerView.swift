@@ -347,6 +347,15 @@ final class ViewerView: NSView {
 
     // MARK: Input
 
+    @objc func copy(_ sender: Any?) { copyPhoto(sender) }
+
+    @objc func copyPhoto(_ sender: Any?) {
+        guard !isHidden, let url = currentURL, PhotoPasteboardItem(url).write(to: .general) else {
+            flash("Couldn't copy the photo")
+            return
+        }
+    }
+
     override func keyDown(with event: NSEvent) {
         if event.modifierFlags.contains(.command) { super.keyDown(with: event); return }
         switch event.keyCode {
