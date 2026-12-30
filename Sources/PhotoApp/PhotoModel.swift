@@ -32,22 +32,52 @@ enum PhotoScanner {
         return (photos.sorted(by: precedes), unsettled)
     }
 
+    static func scanFavorites(_ paths: Set<String>) -> [URL] {
+        // Keep unavailable paths in preferences so reconnecting a drive restores its favorites.
+        paths.compactMap { path -> URL? in
+            let url = URL(fileURLWithPath: path, isDirectory: false)
+            let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isReadableKey])
+            return values?.isRegularFile == true && values?.isReadable == true ? url : nil
+        }.sorted(by: precedes)
+    }
+
     static let settleInterval: TimeInterval = 1.5
 
     static func precedes(_ a: URL, _ b: URL) -> Bool {
-        a.lastPathComponent.localizedStandardCompare(b.lastPathComponent) == .orderedAscending
+        let order = a.lastPathComponent.localizedStandardCompare(b.lastPathComponent)
+        return order == .orderedSame ? a.path < b.path : order == .orderedAscending
     }
 }
 
-/// The photos in the currently selected folder. Main-thread only.
+enum PhotoSource: Equatable {
+    case favorites
+    case folder(URL)
+
+    var folderURL: URL? {
+        if case .folder(let url) = self { return url }
+        return nil
+    }
+
+    var title: String {
+        switch self {
+        case .favorites: return "Favorites"
+        case .folder(let url): return FileManager.default.displayName(atPath: url.path)
+        }
+    }
+}
+
+/// The photos in the current sidebar selection. Main-thread only.
 final class PhotoModel {
     private struct TrashRecord {
         let original: URL
         let trashed: URL
     }
 
-    private(set) var folder: URL?
+    private(set) var source: PhotoSource?
+    var folder: URL? { source?.folderURL }
     private(set) var photos: [URL] = []
+    private static let favoritesKey = "favoritePhotoPaths"
+    private var favoritePaths = Set(UserDefaults.standard.stringArray(forKey: PhotoModel.favoritesKey) ?? [])
     private var undoStack: [[TrashRecord]] = []
     private var generation = 0
     private var watcher: DispatchSourceFileSystemObject?
@@ -72,21 +102,46 @@ final class PhotoModel {
 
     var canUndo: Bool { !undoStack.isEmpty }
 
-    func load(folder: URL?) {
-        self.folder = folder
+    func isFavorite(_ url: URL) -> Bool {
+        favoritePaths.contains(url.path)
+    }
+
+    func toggleFavorites(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        if urls.allSatisfy(isFavorite) {
+            favoritePaths.subtract(urls.map(\.path))
+        } else {
+            favoritePaths.formUnion(urls.map(\.path))
+        }
+        UserDefaults.standard.set(Array(favoritePaths), forKey: Self.favoritesKey)
+        if source == .favorites {
+            removePhotos(at: IndexSet(photos.indices.filter { !isFavorite(photos[$0]) }))
+        }
+    }
+
+    func load(_ source: PhotoSource?) {
+        let switchingFavorites = (self.source == .favorites) != (source == .favorites)
+        self.source = source
         generation += 1
         let gen = generation
         watch(folder)
         detection?.cancel()
         isDetectingPanoramas = false
         setPanoramas([])
-        guard let folder else {
+        if switchingFavorites || source == nil {
             photos = []
             onReload?()
-            return
         }
+        guard let source else { return }
+        let favorites = favoritePaths
         DispatchQueue.global(qos: .userInitiated).async {
-            let found = PhotoScanner.scan(folder)
+            let found: (photos: [URL], unsettled: Bool)
+            switch source {
+            case .folder(let folder):
+                found = PhotoScanner.scan(folder)
+            case .favorites:
+                found = (PhotoScanner.scanFavorites(favorites), false)
+            }
             DispatchQueue.main.async {
                 guard gen == self.generation else { return }
                 self.photos = found.photos
@@ -143,7 +198,15 @@ final class PhotoModel {
         detectPanoramas()
     }
 
-    func reload() { load(folder: folder) }
+    func reload() { load(source) }
+
+    private func removePhotos(at indices: IndexSet) {
+        guard !indices.isEmpty else { return }
+        if source == .favorites { generation += 1 }
+        for i in indices.reversed() { photos.remove(at: i) }
+        onRemove?(indices)
+        detectPanoramas()
+    }
 
     /// Moves the photos at `indices` to the macOS Trash. Returns the indices actually removed.
     @discardableResult
@@ -162,12 +225,8 @@ final class PhotoModel {
                 failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
             }
         }
-        if !removed.isEmpty {
-            for i in removed.reversed() { photos.remove(at: i) }
-            if !records.isEmpty { undoStack.append(records) }
-            onRemove?(removed)
-            detectPanoramas()
-        }
+        if !records.isEmpty { undoStack.append(records) }
+        removePhotos(at: removed)
         if !failures.isEmpty { onError?("Couldn't move to Trash:\n" + failures.joined(separator: "\n")) }
         return removed
     }
@@ -186,9 +245,11 @@ final class PhotoModel {
                 failures.append("\(r.original.lastPathComponent): \(error.localizedDescription)")
             }
         }
-        let inFolder = restored.filter { $0.deletingLastPathComponent().standardizedFileURL == folder?.standardizedFileURL }
-        if !inFolder.isEmpty {
-            photos = (photos + inFolder).sorted(by: PhotoScanner.precedes)
+        let visible = restored.filter {
+            source == .favorites ? isFavorite($0) : $0.deletingLastPathComponent().standardizedFileURL == folder?.standardizedFileURL
+        }
+        if !visible.isEmpty {
+            photos = (photos + visible).sorted(by: PhotoScanner.precedes)
             onReload?()
             detectPanoramas()
         }
@@ -201,6 +262,7 @@ final class PhotoModel {
     // MARK: Panoramas
 
     private func detectPanoramas() {
+        guard folder != nil else { return }
         detection?.cancel()
         let flag = CancellationFlag()
         detection = flag

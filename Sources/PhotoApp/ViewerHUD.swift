@@ -10,6 +10,7 @@ final class ViewerHUD: NSVisualEffectView {
     var onLookUp: (() -> Void)?
 
     private(set) var isHovered = false
+    let favoriteButton = FavoriteButton(side: 30)
     private let nameLabel = NSTextField(labelWithString: "")
     private let countLabel = NSTextField(labelWithString: "")
     private var fullScreenButton: NSButton!
@@ -47,7 +48,7 @@ final class ViewerHUD: NSVisualEffectView {
         labels.spacing = 1
         labels.widthAnchor.constraint(equalToConstant: 170).isActive = true
 
-        let stack = NSStackView(views: [grid, separator(), previousButton, labels, nextButton, separator(), lookUpButton, trash, fullScreenButton])
+        let stack = NSStackView(views: [grid, separator(), previousButton, labels, nextButton, separator(), favoriteButton, lookUpButton, trash, fullScreenButton])
         stack.orientation = .horizontal
         stack.spacing = 6
         stack.edgeInsets = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)

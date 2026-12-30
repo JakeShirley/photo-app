@@ -136,11 +136,18 @@ final class ViewerView: NSView {
             }
         }
         updateInfo()
+        hud.favoriteButton.update(for: url, isFavorite: model.isFavorite(url))
         prefetch(px)
         onIndexChange?(index)
     }
 
     var currentURL: URL? { index < model.photos.count ? model.photos[index] : nil }
+
+    func favoriteChanged() {
+        guard let url = currentURL else { return }
+        hud.favoriteButton.update(for: url, isFavorite: model.isFavorite(url))
+        revealHUD()
+    }
 
     private func setImage(_ img: CGImage, final: Bool) {
         guard !showingFullRes else { return }

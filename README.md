@@ -18,6 +18,7 @@ Built with Swift + AppKit + ImageIO (hardware-accelerated JPEG/HEIC decode, nati
 | Anywhere | ⌘O | Add folder (or drag folders onto the sidebar) |
 | Grid | Return / Space / double-click | Open viewer |
 | Grid | ⌘= / ⌘− | Thumbnail size |
+| Grid & viewer | ⌘D or click the heart | Add to or remove from Favorites |
 | Grid & viewer | Delete or ⌘⌫ | Move to Trash |
 | Grid & viewer | ⌘Z | Undo last Move to Trash |
 | Viewer | ← → ↑ ↓ / Space / trackpad swipe / scroll | Previous / next |
@@ -35,7 +36,13 @@ Built with Swift + AppKit + ImageIO (hardware-accelerated JPEG/HEIC decode, nati
 
 ## Viewer controls
 
-Moving the mouse shows a small control bar (back to grid, previous/next, filename and position, trash, full screen). It fades out after a few seconds.
+Moving the mouse shows a small control bar (back to grid, previous/next, filename and position, favorite, identify, trash, full screen). It fades out after a few seconds.
+
+## Favorites
+
+Click the heart beside a filename in the grid or in the viewer’s control bar. A filled heart marks a favorite. **⌘D** adds all selected photos to Favorites, or removes them if they’re already all favorites.
+
+Select **Favorites** at the top of the sidebar to browse favorites from all folders together. Removing a heart takes the photo out of this view without deleting the file. Favorites are saved locally by file path, so moving or renaming a photo won’t carry its heart with it. Unavailable files are hidden; press **⌘R** to refresh after reconnecting a drive.
 
 ## Identify (Gemini)
 

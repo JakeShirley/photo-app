@@ -70,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Copy", #selector(NSText.copy(_:)), "c"),
             item("Paste", #selector(NSText.paste(_:)), "v"),
             .separator(),
+            item("Add to Favorites", #selector(RootViewController.toggleFavorite(_:)), "d"),
             item("Move to Trash", #selector(RootViewController.trashSelection(_:)), "\u{8}"),
             item("Select All", #selector(NSResponder.selectAll(_:)), "a"),
         ])
