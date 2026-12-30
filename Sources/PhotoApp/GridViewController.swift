@@ -29,6 +29,7 @@ final class ThumbnailItem: NSCollectionViewItem {
 
     private let imageLayer = CALayer()
     private let label = NSTextField(labelWithString: "")
+    private let videoBadge = NSImageView()
     private(set) var url: URL?
     private var op: Operation?
 
@@ -47,7 +48,18 @@ final class ThumbnailItem: NSCollectionViewItem {
         label.lineBreakMode = .byTruncatingMiddle
         label.translatesAutoresizingMaskIntoConstraints = false
         v.addSubview(label)
+        videoBadge.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: "Video")
+        videoBadge.contentTintColor = .white
+        videoBadge.wantsLayer = true
+        videoBadge.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.65).cgColor
+        videoBadge.layer?.cornerRadius = 12
+        videoBadge.translatesAutoresizingMaskIntoConstraints = false
+        v.addSubview(videoBadge)
         NSLayoutConstraint.activate([
+            videoBadge.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 8),
+            videoBadge.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -24),
+            videoBadge.widthAnchor.constraint(equalToConstant: 24),
+            videoBadge.heightAnchor.constraint(equalToConstant: 24),
             label.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 4),
             label.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -4),
             label.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -3),
@@ -70,6 +82,7 @@ final class ThumbnailItem: NSCollectionViewItem {
         op?.cancel()
         self.url = url
         label.stringValue = url.lastPathComponent
+        videoBadge.isHidden = !PhotoScanner.isVideo(url)
         imageLayer.contents = nil
         op = ImageLoader.shared.thumbnail(url) { [weak self] img in
             guard let self, self.url == url else { return }
@@ -206,7 +219,7 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource, NS
         emptyLabel.isHidden = !model.photos.isEmpty
         emptyLabel.stringValue = model.folder == nil
             ? "Add a folder with ⌘O or drag one onto the sidebar"
-            : "No photos in this folder"
+            : "No photos or videos in this folder"
     }
 
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {

@@ -1,6 +1,6 @@
 import AppKit
 
-/// Floating control bar shown at the bottom of the viewer.
+/// Floating control bar for navigating the viewer.
 final class ViewerHUD: NSVisualEffectView {
     var onGrid: (() -> Void)?
     var onPrevious: (() -> Void)?
@@ -63,11 +63,12 @@ final class ViewerHUD: NSVisualEffectView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func update(name: String, index: Int, count: Int, zoomPercent: Int?) {
+    func update(name: String, index: Int, count: Int, zoomPercent: Int?, isVideo: Bool) {
         nameLabel.stringValue = name
         countLabel.stringValue = "\(index + 1) of \(count)" + (zoomPercent.map { "  ·  \($0)%" } ?? "")
         previousButton.isEnabled = index > 0
         nextButton.isEnabled = index < count - 1
+        lookUpButton.isHidden = isVideo
     }
 
     func setFullScreen(_ on: Bool) {
@@ -106,10 +107,14 @@ final class ViewerHUD: NSVisualEffectView {
     }
 
     private func button(_ symbol: String, _ tip: String, _ action: Selector) -> NSButton {
+        Self.button(symbol, tip, target: self, action: action)
+    }
+
+    static func button(_ symbol: String, _ tip: String, target: AnyObject, action: Selector) -> NSButton {
         let image = (NSImage(systemSymbolName: symbol, accessibilityDescription: tip)
             ?? NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: tip)!)
             .withSymbolConfiguration(.init(pointSize: 14, weight: .medium))!
-        let b = NSButton(image: image, target: self, action: action)
+        let b = NSButton(image: image, target: target, action: action)
         b.isBordered = false
         b.refusesFirstResponder = true
         b.contentTintColor = .white

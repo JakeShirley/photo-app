@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import ImageIO
 
 /// Hardware-accelerated image decoding via ImageIO, with caches, de-duplicated in-flight
@@ -12,6 +13,7 @@ final class ImageLoader {
     private let thumbCache = NSCache<NSURL, CGImage>()
     private let displayCache = NSCache<NSURL, CGImage>()
     private let thumbQueue = OperationQueue()
+    private let videoThumbQueue = OperationQueue()
     private let displayQueue = OperationQueue()
 
     private var displayOps: [URL: Operation] = [:]
@@ -24,6 +26,9 @@ final class ImageLoader {
         thumbQueue.name = "thumbnails"
         thumbQueue.qualityOfService = .userInitiated
         thumbQueue.maxConcurrentOperationCount = max(2, ProcessInfo.processInfo.activeProcessorCount)
+        videoThumbQueue.name = "video thumbnails"
+        videoThumbQueue.qualityOfService = .userInitiated
+        videoThumbQueue.maxConcurrentOperationCount = 2
         displayQueue.name = "display"
         displayQueue.qualityOfService = .userInteractive
         displayQueue.maxConcurrentOperationCount = 4
@@ -48,7 +53,8 @@ final class ImageLoader {
                 if !op.isCancelled { completion(img) }
             }
         }
-        thumbQueue.addOperation(op)
+        let queue = PhotoScanner.isVideo(url) ? videoThumbQueue : thumbQueue
+        queue.addOperation(op)
         return op
     }
 
@@ -184,6 +190,17 @@ final class ImageLoader {
 
     /// Uses the embedded thumbnail/preview when it is big enough (fast for RAW), otherwise decodes.
     static func decodeThumbnail(_ url: URL, maxPixels: Int) -> CGImage? {
+        if PhotoScanner.isVideo(url) {
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: maxPixels, height: maxPixels)
+            do {
+                return try generator.copyCGImage(at: .zero, actualTime: nil)
+            } catch {
+                NSLog("Couldn't load video thumbnail for %@: %@", url.lastPathComponent, error.localizedDescription)
+                return nil
+            }
+        }
         guard let src = source(url) else { return nil }
         let wanted = min(maxPixels, longSide(src) ?? maxPixels)
         if let t = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOptions(maxPixels, always: false)),

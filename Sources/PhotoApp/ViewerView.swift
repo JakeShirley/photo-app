@@ -1,14 +1,17 @@
 import AppKit
+import AVKit
 
-/// Single-photo viewer. Shows the cached thumbnail instantly, then the screen-sized decode,
+/// Photo and video viewer. Shows the cached photo thumbnail instantly, then the screen-sized decode,
 /// and prefetches neighbours in the direction of travel.
-final class ViewerView: NSView {
+final class ViewerView: NSView, NSMenuItemValidation {
     var model: PhotoModel!
     var onClose: (() -> Void)?
     var onTrash: ((Int) -> Void)?
     var onIndexChange: ((Int) -> Void)?
 
     private(set) var index = 0
+    private(set) var currentURL: URL?
+    var isVideo: Bool { currentURL.map(PhotoScanner.isVideo) ?? false }
     private var direction = 1
     private var shownIsFinal = false
     private var showInfo = true
@@ -24,7 +27,12 @@ final class ViewerView: NSView {
     private var isPanning = false
 
     private let imageLayer = CALayer()
+    private let playerView = AVPlayerView()
+    private let slowMotion = SlowMotionEditor()
+    private var videoStatus: NSKeyValueObservation?
     private let hud = ViewerHUD()
+    private lazy var hudTop = hud.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 16)
+    private lazy var hudBottom = hud.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -20)
     private let lookUp = LookUpController()
     private let gemini = GeminiLookUp()
     private let toast = NSTextField(labelWithString: "")
@@ -39,6 +47,19 @@ final class ViewerView: NSView {
         imageLayer.magnificationFilter = .linear
         imageLayer.minificationFilter = .trilinear
         layer?.addSublayer(imageLayer)
+
+        playerView.frame = bounds
+        playerView.autoresizingMask = [.width, .height]
+        playerView.showsFullScreenToggleButton = false
+        playerView.speeds = AVPlaybackSpeed.systemDefaultSpeeds + [
+            AVPlaybackSpeed(rate: 0.25, localizedName: "0.25×"),
+            AVPlaybackSpeed(rate: 0.125, localizedName: "0.125×"),
+        ]
+        playerView.isHidden = true
+        addSubview(playerView)
+        slowMotion.view.translatesAutoresizingMaskIntoConstraints = false
+        slowMotion.onPlayPause = { [weak self] in self?.togglePlayback() }
+        addSubview(slowMotion.view)
 
         lookUp.overlay.frame = bounds
         lookUp.overlay.autoresizingMask = [.width, .height]
@@ -68,10 +89,14 @@ final class ViewerView: NSView {
         toast.translatesAutoresizingMaskIntoConstraints = false
         addSubview(toast)
         NSLayoutConstraint.activate([
+            slowMotion.view.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            slowMotion.view.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            slowMotion.view.heightAnchor.constraint(equalToConstant: 52),
+            slowMotion.view.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -16),
             hud.centerXAnchor.constraint(equalTo: centerXAnchor),
-            hud.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -20),
+            hudBottom,
             toast.centerXAnchor.constraint(equalTo: centerXAnchor),
-            toast.bottomAnchor.constraint(equalTo: hud.topAnchor, constant: -12),
+            toast.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -78),
         ])
         lookUp.onResult = { [weak self] found in
             if !found { self?.flash("Nothing to look up in this photo") }
@@ -85,7 +110,17 @@ final class ViewerView: NSView {
     }
 
     override var isHidden: Bool {
-        didSet { if !isHidden && oldValue { revealHUD() } }
+        didSet {
+            guard isHidden != oldValue else { return }
+            if isHidden {
+                stopVideo()
+                stopIdentify()
+                currentURL = nil
+                ImageLoader.shared.cancelFullResolution()
+            } else {
+                revealHUD()
+            }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -95,7 +130,7 @@ final class ViewerView: NSView {
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        if !isHidden { show(index) }
+        if !isHidden && !isVideo { show(index) }
     }
 
     override func layout() {
@@ -116,14 +151,28 @@ final class ViewerView: NSView {
 
     func show(_ newIndex: Int) {
         guard !model.photos.isEmpty else { onClose?(); return }
-        let previous = index < model.photos.count ? model.photos[index] : nil
         index = max(0, min(newIndex, model.photos.count - 1))
         let url = model.photos[index]
-        if let previous, previous != url { ImageLoader.shared.dropCallbacks(for: previous) }
-        resetZoom(for: url)
-        if previous != url { stopIdentify() }
-
+        let changed = currentURL != url
+        if changed {
+            if let previous = currentURL { ImageLoader.shared.dropCallbacks(for: previous) }
+            stopIdentify()
+            currentURL = url
+        }
         let px = displayPixels
+        if isVideo {
+            if changed { playVideo(url) }
+        } else {
+            stopVideo()
+            showPhoto(url, maxPixels: px)
+        }
+        updateInfo()
+        prefetch(px)
+        onIndexChange?(index)
+    }
+
+    private func showPhoto(_ url: URL, maxPixels px: Int) {
+        resetZoom(for: url)
         if let img = ImageLoader.shared.cachedDisplay(url, maxPixels: px) {
             setImage(img, final: true)
         } else {
@@ -135,12 +184,62 @@ final class ViewerView: NSView {
                 if final || !self.shownIsFinal { self.setImage(img, final: final) }
             }
         }
-        updateInfo()
-        prefetch(px)
-        onIndexChange?(index)
     }
 
-    var currentURL: URL? { index < model.photos.count ? model.photos[index] : nil }
+    // MARK: Video
+
+    private func playVideo(_ url: URL) {
+        resetZoom(for: nil)
+        imageLayer.contents = nil
+        shownIsFinal = false
+        // Keep navigation clear of the native video transport controls.
+        hudBottom.isActive = false
+        hudTop.isActive = true
+        playerView.isHidden = false
+        let item = AVPlayerItem(url: url)
+        let rate = model.playbackRate(for: url)
+        playerView.controlsStyle = .inline
+        if rate < 1 { item.audioTimePitchAlgorithm = .varispeed }
+        let player = playerView.player ?? AVPlayer()
+        playerView.player = player
+        videoStatus = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            DispatchQueue.main.async {
+                guard let self, self.playerView.player?.currentItem === item else { return }
+                self.flash(item.error?.localizedDescription ?? "Couldn't play this video", sticky: true)
+            }
+        }
+        player.defaultRate = 1
+        player.replaceCurrentItem(with: item)
+        slowMotion.attach(to: playerView, url: url, rate: rate)
+        player.play()
+        revealHUD()
+    }
+
+    private func stopVideo() {
+        guard let player = playerView.player else { return }
+        slowMotion.detach()
+        videoStatus = nil
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        playerView.player = nil
+        playerView.isHidden = true
+        hudTop.isActive = false
+        hudBottom.isActive = true
+    }
+
+    private func togglePlayback() {
+        guard let player = playerView.player, let item = player.currentItem else { return }
+        if player.timeControlStatus == .paused {
+            if item.currentTime().seconds >= item.duration.seconds { player.seek(to: .zero) }
+            player.play()
+        } else {
+            player.pause()
+        }
+        slowMotion.updatePlayback()
+    }
+
+    // MARK: Photos
 
     private func setImage(_ img: CGImage, final: Bool) {
         guard !showingFullRes else { return }
@@ -177,6 +276,7 @@ final class ViewerView: NSView {
     /// Identify (current photo only) uses Gemini when an API key is set; without one it asks for a key and,
     /// if declined, falls back to Apple Visual Look Up.
     func toggleLookUp() {
+        guard !isVideo else { return }
         if identifyActive { stopIdentify(); return }
         if GeminiKey.value != nil {
             activate(gemini: true)
@@ -197,6 +297,7 @@ final class ViewerView: NSView {
     }
 
     private func activate(gemini useGemini: Bool) {
+        guard !isHidden, !isVideo else { return }
         hud.setLookUpActive(true)
         guard shownIsFinal, let obj = imageLayer.contents else {
             useGemini ? gemini.setActive(true) : lookUp.setActive(true)
@@ -239,15 +340,16 @@ final class ViewerView: NSView {
     private var maxZoom: CGFloat { max(8, actualSizeZoom * 4) }
     var isZoomed: Bool { abs(zoom - 1) > 0.001 }
 
-    private func resetZoom(for url: URL) {
+    private func resetZoom(for url: URL?) {
         zoom = 1
         imageCenter = nil
         showingFullRes = false
         ImageLoader.shared.cancelFullResolution()
-        originalLongSide = CGFloat(ImageLoader.originalLongSide(url) ?? 0)
+        originalLongSide = CGFloat(url.flatMap(ImageLoader.originalLongSide) ?? 0)
     }
 
     func zoom(to newZoom: CGFloat, anchor: CGPoint? = nil, animated: Bool = false) {
+        guard !isVideo else { return }
         let z = max(minZoom, min(maxZoom, newZoom))
         let anchor = anchor ?? CGPoint(x: bounds.midX, y: bounds.midY)
         let c = imageCenter ?? CGPoint(x: bounds.midX, y: bounds.midY)
@@ -306,32 +408,31 @@ final class ViewerView: NSView {
     }
 
     private func prefetch(_ px: Int) {
-        let ahead = (1...4).map { index + $0 * direction }
-        let behind = [index - direction]
-        var keep: Set<URL> = []
-        if let c = currentURL { keep.insert(c) }
-        for i in ahead + behind where i >= 0 && i < model.photos.count {
-            keep.insert(model.photos[i])
-        }
+        let neighbours = [1, 2, 3, 4, -1].map { index + $0 * direction }
+            .filter { model.photos.indices.contains($0) }
+            .map { model.photos[$0] }
+            .filter(PhotoScanner.isPhoto)
+        var keep = Set(neighbours)
+        if let currentURL { keep.insert(currentURL) }
         ImageLoader.shared.cancelDisplayLoads(except: keep)
-        for i in ahead + behind where i >= 0 && i < model.photos.count {
-            ImageLoader.shared.display(model.photos[i], maxPixels: px, urgent: false)
+        for url in neighbours {
+            ImageLoader.shared.display(url, maxPixels: px, urgent: false)
         }
     }
 
     private func updateInfo() {
         guard let url = currentURL else { return }
         let percent = isZoomed && originalLongSide > 0 ? Int((zoom / actualSizeZoom * 100).rounded()) : nil
-        hud.update(name: url.lastPathComponent, index: index, count: model.photos.count, zoomPercent: percent)
+        hud.update(name: url.lastPathComponent, index: index, count: model.photos.count, zoomPercent: percent, isVideo: isVideo)
     }
 
     func next() { direction = 1; if index < model.photos.count - 1 { show(index + 1) } else { NSSound.beep() } }
     func previous() { direction = -1; if index > 0 { show(index - 1) } else { NSSound.beep() } }
 
-    /// Keeps showing the same photo after the folder changed on disk.
-    func modelUpdated(previous url: URL?) {
+    /// Preserve playback and zoom when other files change in the folder.
+    func modelUpdated() {
         if model.photos.isEmpty { onClose?(); return }
-        if let url, let i = model.index(of: url) {
+        if let currentURL, let i = model.index(of: currentURL) {
             index = i
             updateInfo()
         } else {
@@ -349,9 +450,16 @@ final class ViewerView: NSView {
 
     @objc func copy(_ sender: Any?) { copyPhoto(sender) }
 
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(copyPhoto(_:)) {
+            menuItem.title = isVideo ? "Copy Video" : "Copy Photo"
+        }
+        return currentURL != nil
+    }
+
     @objc func copyPhoto(_ sender: Any?) {
         guard !isHidden, let url = currentURL, PhotoPasteboardItem(url).write(to: .general) else {
-            flash("Couldn't copy the photo")
+            flash(isVideo ? "Couldn't copy the video" : "Couldn't copy the photo")
             return
         }
     }
@@ -360,12 +468,18 @@ final class ViewerView: NSView {
         if event.modifierFlags.contains(.command) { super.keyDown(with: event); return }
         switch event.keyCode {
         case 123, 126, 116: previous()          // left, up, page up
-        case 124, 125, 49, 121: next()           // right, down, space, page down
+        case 124, 125, 121: next()               // right, down, page down
+        case 49:                                 // space
+            if isVideo {
+                if !event.isARepeat { togglePlayback() }
+            } else { next() }
         case 115: direction = 1; show(0)         // home
         case 119: direction = -1; show(model.photos.count - 1) // end
         case 51, 117: onTrash?(index)            // delete, forward delete
         case 53, 36, 76:                         // escape, return, enter
-            if event.keyCode == 53, isZoomed {
+            if slowMotion.isEditing {
+                if event.keyCode == 53 { slowMotion.cancelEditing() } else { slowMotion.finishEditing() }
+            } else if event.keyCode == 53, isZoomed {
                 zoomToFit()
             } else if event.keyCode == 53, window?.styleMask.contains(.fullScreen) == true {
                 window?.toggleFullScreen(nil)

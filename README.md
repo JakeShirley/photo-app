@@ -1,6 +1,6 @@
 # Photo App
 
-A fast native macOS (14+) photo culler: add folders, skim thumbnails, view full screen, and move rejects to the Trash.
+A fast native macOS (14+) photo and video culler: add folders, skim thumbnails, view full screen, and move rejects to the Trash.
 
 Built with Swift + AppKit + ImageIO (hardware-accelerated JPEG/HEIC decode, native RAW support incl. Sony ARW).
 
@@ -20,16 +20,18 @@ Built with Swift + AppKit + ImageIO (hardware-accelerated JPEG/HEIC decode, nati
 | Grid | ⌘= / ⌘− | Thumbnail size |
 | Grid & viewer | Delete or ⌘⌫ | Move to Trash |
 | Grid & viewer | ⌘Z | Undo last Move to Trash |
-| Viewer | ← → ↑ ↓ / Space / trackpad swipe / scroll | Previous / next |
+| Viewer | ← → ↑ ↓ / trackpad swipe / scroll | Previous / next |
+| Photo | Space | Next item |
+| Video | Space | Play / pause, or replay after the end |
 | Viewer | Home / End | First / last |
 | Viewer | F, ⌃⌘F | Toggle full screen |
-| Viewer | ⌘C | Copy Photo (File → Copy Photo or Edit → Copy). Paste the original file in Finder or the full image in an editor. |
-| Viewer | Pinch, ⌘= / ⌘−, ⌘/⌥ + scroll | Zoom in / out (at the pointer) |
-| Viewer | Double-click, two-finger double-tap | Toggle fit ↔ zoomed in at that spot |
-| Viewer | ⌘0 / ⌘9 | Actual size / zoom to fit |
-| Viewer (zoomed) | Drag or scroll | Pan |
+| Viewer | ⌘C | Copy the original photo or video file for Finder. Photos also paste as full-size images in editors. |
+| Photo | Pinch, ⌘= / ⌘−, ⌘/⌥ + scroll | Zoom in / out (at the pointer) |
+| Photo | Double-click, two-finger double-tap | Toggle fit ↔ zoomed in at that spot |
+| Photo | ⌘0 / ⌘9 | Actual size / zoom to fit |
+| Photo (zoomed) | Drag or scroll | Pan |
 | Viewer | I | Toggle the control bar |
-| Viewer | L, ⌘L, or the ⓘ✦ Identify button | Look Up: identify things in the photo |
+| Photo | L, ⌘L, or the ⓘ✦ Identify button | Look Up: identify things in the photo |
 | Viewer | Esc | Zoom to fit, then exit full screen, then close viewer |
 | Anywhere | ⇧⌘R | Show in Finder |
 | Anywhere | ⌥⌘P or the sidebar's pano button | Enter / leave Panorama Stitching |
@@ -37,6 +39,16 @@ Built with Swift + AppKit + ImageIO (hardware-accelerated JPEG/HEIC decode, nati
 ## Viewer controls
 
 Moving the mouse shows a small control bar (back to grid, previous/next, filename and position, trash, full screen). It fades out after a few seconds.
+
+Photos and videos share one timeline, oldest first, using the camera's capture time or the file date when unavailable. Ties are sorted by filename.
+
+Videos have a play badge in the grid and start playing when opened. Use the playback controls at the bottom to scrub, adjust volume or change **Playback Speed**. The navigation bar moves to the top. Leaving the video stops playback.
+
+High-frame-rate videos use the same native player controls as other videos. The middle 60% plays in slow motion by default (0.25× for 120 fps, 0.125× for 240 fps). Turn off **Play Slo-mo** in the player's action menu to watch the whole clip at normal speed.
+
+Choose **Edit Slo-mo…** in that menu to temporarily replace the playback bar with a marker editor. Drag the yellow markers to set where slow motion starts and ends, or click elsewhere on the timeline to seek. **Done** (Return) keeps the range for this clip until you quit. **Cancel** (Esc) discards the changes. Movies that specify full-speed playback or already contain timing edits keep their own timing. The original file is never changed.
+
+The browser includes MP4, MOV, M4V, MTS, M2TS, MPG, MPEG, AVI and 3GP files. Playback depends on macOS support for the codecs in each file, including H.264 and HEVC. Only still photos are used for panorama stitching.
 
 ## Identify (Gemini)
 
@@ -58,7 +70,7 @@ Stitching projects the frames onto a cylinder using the EXIF 35mm-equivalent foc
 
 ## Auto-refresh
 
-The open folder is watched. Photos added or removed outside the app show up immediately, without losing your selection or place. Files still being copied appear once they finish.
+The open folder is watched. Photos and videos added or removed outside the app show up immediately, without losing your selection or place. Files still being copied appear once they finish.
 
 ## Performance notes
 
