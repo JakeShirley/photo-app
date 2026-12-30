@@ -28,7 +28,7 @@ final class VideoTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("nested.mov"), withIntermediateDirectories: false)
         try Data().write(to: folder.appendingPathComponent("copy.m4v"))
 
-        let result = await PhotoScanner.scan(folder)
+        let result = await PhotoScanner.scan(.folder(folder))
         XCTAssertTrue(result.unsettled)
         XCTAssertEqual(result.photos.map(\.lastPathComponent), ["clip1.Mov", "clip2.jpg", "clip10.MP4"])
         XCTAssertEqual(result.photos.filter(PhotoScanner.isPhoto).map(\.lastPathComponent), ["clip2.jpg"])
@@ -55,7 +55,7 @@ final class VideoTests: XCTestCase {
         let model = PhotoModel()
         let loaded = expectation(description: "Folder loaded")
         model.onReload = { loaded.fulfill() }
-        model.load(folder: folder)
+        model.load(.folder(folder))
         await fulfillment(of: [loaded], timeout: 5)
         XCTAssertEqual(model.photos.map(\.lastPathComponent), ["DSC001.jpg", "clip.mp4", "regular.mp4", "DSC002.jpg"])
 
@@ -115,6 +115,22 @@ final class VideoTests: XCTestCase {
         viewer.isHidden = true
         XCTAssertEqual(reopened.rate, 0)
         XCTAssertNil(reopened.currentItem)
+    }
+
+    func testFavoritesKeepCaptureOrderAndVideoTimingAcrossFolders() async throws {
+        let other = folder.appendingPathComponent("other")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let clip = other.appendingPathComponent("Z.mp4")
+        try await writePortraitVideo(clip, fps: 120)
+        let poster = try XCTUnwrap(ImageLoader.decodeThumbnail(clip, maxPixels: 32))
+        let creation = try await AVURLAsset(url: clip).load(.creationDate)?.load(.dateValue)
+        try writePhoto(poster, name: "A.jpg", date: try XCTUnwrap(creation).addingTimeInterval(60))
+        let photo = folder.appendingPathComponent("A.jpg")
+        let missing = folder.appendingPathComponent("unavailable.mov")
+
+        let result = await PhotoScanner.scan(.favorites, favorites: [photo.path, missing.path, clip.path])
+        XCTAssertEqual(result.photos, [clip, photo])
+        XCTAssertEqual(result.media[clip]?.playbackRate, 0.25)
     }
 
     @MainActor

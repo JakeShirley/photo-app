@@ -167,6 +167,7 @@ final class ViewerView: NSView, NSMenuItemValidation {
             showPhoto(url, maxPixels: px)
         }
         updateInfo()
+        hud.favoriteButton.update(for: url, isFavorite: model.isFavorite(url))
         prefetch(px)
         onIndexChange?(index)
     }
@@ -240,6 +241,12 @@ final class ViewerView: NSView, NSMenuItemValidation {
     }
 
     // MARK: Photos
+
+    func favoriteChanged() {
+        guard let url = currentURL else { return }
+        hud.favoriteButton.update(for: url, isFavorite: model.isFavorite(url))
+        revealHUD()
+    }
 
     private func setImage(_ img: CGImage, final: Bool) {
         guard !showingFullRes else { return }

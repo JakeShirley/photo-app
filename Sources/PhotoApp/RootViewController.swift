@@ -51,12 +51,13 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
         viewer.isHidden = true
         view.addSubview(viewer)
 
-        sidebar.onSelect = { [weak self] url in
-            guard let self, url != self.model.folder || url == nil else { return }
+        sidebar.onSelect = { [weak self] source in
+            guard let self, source != self.model.source || source == nil else { return }
             self.closeViewer()
+            if source == .favorites { self.exitPanoramaMode(revealing: nil) }
             self.panorama.manualFrames = []
-            self.model.load(folder: url)
-            self.view.window?.title = url.map { FileManager.default.displayName(atPath: $0.path) } ?? "Photo App"
+            self.model.load(source)
+            self.view.window?.title = source?.title ?? "Photo App"
         }
         model.onReload = { [weak self] in
             guard let self else { return }
@@ -107,7 +108,7 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
         var counts = [String]()
         if photos > 0 || videos == 0 { counts.append("\(photos) photo\(photos == 1 ? "" : "s")") }
         if videos > 0 { counts.append("\(videos) video\(videos == 1 ? "" : "s")") }
-        view.window?.subtitle = model.folder == nil ? "" : isPanoramaMode ? "Panorama Stitching" : counts.joined(separator: ", ")
+        view.window?.subtitle = model.source == nil ? "" : isPanoramaMode ? "Panorama Stitching" : counts.joined(separator: ", ")
     }
 
     // MARK: Viewer
@@ -131,6 +132,7 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
         }
         viewerEnteredFullScreen = false
         grid.select(index)
+        grid.refreshFavorites()
         grid.focus()
     }
 
@@ -164,6 +166,7 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
     }
 
     @objc func togglePanoramaMode(_ sender: Any?) {
+        guard model.source != .favorites else { return }
         isPanoramaMode ? exitPanoramaMode(revealing: nil) : enterPanoramaMode()
         updatePanoramaState()
     }
@@ -250,18 +253,30 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
 
     @objc func reloadFolder(_ sender: Any?) { model.reload() }
 
+    private var selectedPhotos: [URL] {
+        let indices: IndexSet = isViewerOpen ? [viewer.index] : grid.selectedIndices
+        return indices.compactMap { $0 < model.photos.count ? model.photos[$0] : nil }
+    }
+
     @objc func showInFinder(_ sender: Any?) {
-        if isViewerOpen, let url = viewer.currentURL {
-            NSWorkspace.shared.activateFileViewerSelecting([url])
-        } else {
-            let urls = grid.selectedIndices.map { model.photos[$0] }
-            if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
-            else if let f = model.folder { NSWorkspace.shared.activateFileViewerSelecting([f]) }
-        }
+        let urls = selectedPhotos
+        if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
+        else if let f = model.folder { NSWorkspace.shared.activateFileViewerSelecting([f]) }
     }
 
     @objc func trashSelection(_ sender: Any?) {
         trash(isViewerOpen ? [viewer.index] : grid.selectedIndices)
+    }
+
+    @objc func toggleFavorite(_ sender: Any?) {
+        guard !isPanoramaMode else { return }
+        if let button = sender as? FavoriteButton {
+            guard let url = button.url else { return }
+            model.toggleFavorites([url])
+        } else {
+            model.toggleFavorites(selectedPhotos)
+        }
+        if isViewerOpen { viewer.favoriteChanged() } else { grid.refreshFavorites() }
     }
 
     @objc func undoTrash(_ sender: Any?) {
@@ -291,7 +306,7 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(togglePanoramaMode(_:)) {
             menuItem.state = isPanoramaMode ? .on : .off
-            return stitchJob == nil
+            return stitchJob == nil && model.source != .favorites
         }
         // Browsing commands don't apply while stitching.
         let modeless: Set<Selector?> = [#selector(addFolder(_:)), #selector(removeFolder(_:)), #selector(reloadFolder(_:)),
@@ -299,10 +314,17 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
         if isPanoramaMode && !modeless.contains(menuItem.action) { return false }
         switch menuItem.action {
         case #selector(undoTrash(_:)): return model.canUndo
+        case #selector(toggleFavorite(_:)):
+            let urls = selectedPhotos
+            menuItem.title = !urls.isEmpty && urls.allSatisfy(model.isFavorite) ? "Remove from Favorites" : "Add to Favorites"
+            return !urls.isEmpty
         case #selector(trashSelection(_:)): return isViewerOpen || !grid.selectedIndices.isEmpty
         case #selector(openViewer(_:)): return !isViewerOpen && !grid.selectedIndices.isEmpty
-        case #selector(removeFolder(_:)): return sidebar.selectedFolder != nil
-        case #selector(reloadFolder(_:)): return model.folder != nil
+        case #selector(removeFolder(_:)): return model.folder != nil
+        case #selector(reloadFolder(_:)):
+            menuItem.title = model.source == .favorites ? "Reload Favorites" : "Reload Folder"
+            return model.source != nil
+        case #selector(showInFinder(_:)): return model.folder != nil || !selectedPhotos.isEmpty
         case #selector(largerThumbnails(_:)), #selector(smallerThumbnails(_:)):
             menuItem.title = isViewerOpen
                 ? (menuItem.action == #selector(largerThumbnails(_:)) ? "Zoom In" : "Zoom Out")

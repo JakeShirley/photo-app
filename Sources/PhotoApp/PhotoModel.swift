@@ -56,25 +56,34 @@ enum PhotoScanner {
         videoExtensions.contains(url.pathExtension.lowercased())
     }
 
-    /// Returns photos and videos in `folder`, excluding files modified in the last couple of seconds
-    /// (likely still being copied); `unsettled` reports whether any were held back.
-    static func scan(_ folder: URL, detector: PanoramaDetector = PanoramaDetector()) async
+    /// Folder scans hold back recent writes until the next refresh. Favorites are refreshed manually.
+    static func scan(_ source: PhotoSource, favorites: Set<String> = [], detector: PanoramaDetector = PanoramaDetector()) async
         -> (photos: [URL], media: [URL: MediaInfo], unsettled: Bool) {
-        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .creationDateKey, .fileSizeKey, .isRegularFileKey]
-        let items = (try? FileManager.default.contentsOfDirectory(
-            at: folder,
-            includingPropertiesForKeys: Array(keys),
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
-        )) ?? []
+        var keys: Set<URLResourceKey> = [.contentModificationDateKey, .creationDateKey, .fileSizeKey, .isRegularFileKey]
+        let items: [URL]
+        switch source {
+        case .folder(let folder):
+            items = (try? FileManager.default.contentsOfDirectory(
+                at: folder,
+                includingPropertiesForKeys: Array(keys),
+                options: [.skipsHiddenFiles, .skipsPackageDescendants]
+            )) ?? []
+        case .favorites:
+            // Keep unavailable paths in preferences so reconnecting a drive restores its favorites.
+            keys.insert(.isReadableKey)
+            items = favorites.map { URL(fileURLWithPath: $0, isDirectory: false) }
+        }
         let cutoff = Date().addingTimeInterval(-settleInterval)
         var unsettled = false
         var media: [URL: MediaInfo] = [:]
-        var jpegDates: [String: Date] = [:]
+        var jpegDates: [URL: Date] = [:]
         for url in items {
             if Task.isCancelled { break }
             guard isPhoto(url) || isVideo(url),
                   let v = try? url.resourceValues(forKeys: keys), v.isRegularFile == true else { continue }
-            if (v.fileSize ?? 0) == 0 || (v.contentModificationDate ?? .distantPast) > cutoff {
+            if source == .favorites {
+                guard v.isReadable == true else { continue }
+            } else if (v.fileSize ?? 0) == 0 || (v.contentModificationDate ?? .distantPast) > cutoff {
                 unsettled = true
                 continue
             }
@@ -85,13 +94,13 @@ enum PhotoScanner {
                 let date = detector.info(for: url)?.captureDate
                 media[url] = MediaInfo(date: date ?? fallback, playbackRate: 1)
                 if let date, ["jpg", "jpeg"].contains(url.pathExtension.lowercased()) {
-                    jpegDates[url.deletingPathExtension().lastPathComponent] = date
+                    jpegDates[url.deletingPathExtension()] = date
                 }
             }
         }
         // ImageIO can omit the zone offset on RAW files even when the paired JPEG has it.
         for url in media.keys where ImageLoader.isRaw(url) {
-            if let date = jpegDates[url.deletingPathExtension().lastPathComponent] {
+            if let date = jpegDates[url.deletingPathExtension()] {
                 media[url] = MediaInfo(date: date, playbackRate: 1)
             }
         }
@@ -108,11 +117,29 @@ enum PhotoScanner {
     static let settleInterval: TimeInterval = 1.5
 
     static func precedes(_ a: URL, _ b: URL) -> Bool {
-        a.lastPathComponent.localizedStandardCompare(b.lastPathComponent) == .orderedAscending
+        let order = a.lastPathComponent.localizedStandardCompare(b.lastPathComponent)
+        return order == .orderedSame ? a.path < b.path : order == .orderedAscending
     }
 }
 
-/// The photos and videos in the currently selected folder. Main-thread only.
+enum PhotoSource: Equatable {
+    case favorites
+    case folder(URL)
+
+    var folderURL: URL? {
+        if case .folder(let url) = self { return url }
+        return nil
+    }
+
+    var title: String {
+        switch self {
+        case .favorites: return "Favorites"
+        case .folder(let url): return FileManager.default.displayName(atPath: url.path)
+        }
+    }
+}
+
+/// The photos and videos in the current sidebar selection. Main-thread only.
 final class PhotoModel {
     private struct TrashRecord {
         let original: URL
@@ -120,10 +147,13 @@ final class PhotoModel {
         let info: MediaInfo
     }
 
-    private(set) var folder: URL?
+    private(set) var source: PhotoSource?
+    var folder: URL? { source?.folderURL }
     private(set) var photos: [URL] = []
     private var media: [URL: MediaInfo] = [:]
     func playbackRate(for url: URL) -> Float { media[url]?.playbackRate ?? 1 }
+    private static let favoritesKey = "favoritePhotoPaths"
+    private var favoritePaths = Set(UserDefaults.standard.stringArray(forKey: PhotoModel.favoritesKey) ?? [])
     private var undoStack: [[TrashRecord]] = []
     private var scanTask: Task<Void, Never>?
     private var watcher: DispatchSourceFileSystemObject?
@@ -148,27 +178,44 @@ final class PhotoModel {
 
     var canUndo: Bool { !undoStack.isEmpty }
 
-    func load(folder: URL?) {
-        let switchingFolders = self.folder != folder
-        self.folder = folder
+    func isFavorite(_ url: URL) -> Bool {
+        favoritePaths.contains(url.path)
+    }
+
+    func toggleFavorites(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        if urls.allSatisfy(isFavorite) {
+            favoritePaths.subtract(urls.map(\.path))
+        } else {
+            favoritePaths.formUnion(urls.map(\.path))
+        }
+        UserDefaults.standard.set(Array(favoritePaths), forKey: Self.favoritesKey)
+        if source == .favorites {
+            removePhotos(at: IndexSet(photos.indices.filter { !isFavorite(photos[$0]) }))
+        }
+    }
+
+    func load(_ source: PhotoSource?) {
+        let switchingSources = self.source != source
+        self.source = source
         scanTask?.cancel()
         watch(folder)
         detection?.cancel()
         isDetectingPanoramas = false
         setPanoramas([])
-        if folder == nil || (switchingFolders && !photos.isEmpty) {
+        if source == nil || (switchingSources && !photos.isEmpty) {
             photos = []
             media = [:]
             onReload?()
         }
-        guard let folder else { return }
-        scan(folder, reload: true)
+        guard let source else { return }
+        scan(source, reload: true)
     }
 
-    private func scan(_ folder: URL, reload: Bool) {
+    private func scan(_ source: PhotoSource, reload: Bool) {
         scanTask?.cancel()
-        scanTask = Task(priority: reload ? .userInitiated : .utility) { @MainActor [weak self, panoramaDetector] in
-            let found = await PhotoScanner.scan(folder, detector: panoramaDetector)
+        scanTask = Task(priority: reload ? .userInitiated : .utility) { @MainActor [weak self, panoramaDetector, favoritePaths] in
+            let found = await PhotoScanner.scan(source, favorites: favoritePaths, detector: panoramaDetector)
             guard let self, !Task.isCancelled else { return }
             self.media = found.media
             if reload {
@@ -203,7 +250,7 @@ final class PhotoModel {
         pendingRefresh?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, let folder = self.folder else { return }
-            self.scan(folder, reload: false)
+            self.scan(.folder(folder), reload: false)
         }
         pendingRefresh = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
@@ -224,7 +271,17 @@ final class PhotoModel {
         detectPanoramas()
     }
 
-    func reload() { load(folder: folder) }
+    func reload() { load(source) }
+
+    private func removePhotos(at indices: IndexSet) {
+        guard !indices.isEmpty else { return }
+        scanTask?.cancel()
+        for i in indices.reversed() {
+            media.removeValue(forKey: photos.remove(at: i))
+        }
+        onRemove?(indices)
+        detectPanoramas()
+    }
 
     /// Moves the photos at `indices` to the macOS Trash. Returns the indices actually removed.
     @discardableResult
@@ -238,20 +295,15 @@ final class PhotoModel {
             do {
                 try FileManager.default.trashItem(at: url, resultingItemURL: &resulting)
                 removed.insert(i)
-                if let info = media.removeValue(forKey: url), let r = resulting as URL? {
+                if let info = media[url], let r = resulting as URL? {
                     records.append(TrashRecord(original: url, trashed: r, info: info))
                 }
             } catch {
                 failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
             }
         }
-        if !removed.isEmpty {
-            scanTask?.cancel()
-            for i in removed.reversed() { photos.remove(at: i) }
-            if !records.isEmpty { undoStack.append(records) }
-            onRemove?(removed)
-            detectPanoramas()
-        }
+        if !records.isEmpty { undoStack.append(records) }
+        removePhotos(at: removed)
         if !failures.isEmpty { onError?("Couldn't move to Trash:\n" + failures.joined(separator: "\n")) }
         return removed
     }
@@ -270,10 +322,12 @@ final class PhotoModel {
                 failures.append("\(r.original.lastPathComponent): \(error.localizedDescription)")
             }
         }
-        let inFolder = restored.filter { $0.original.deletingLastPathComponent().standardizedFileURL == folder?.standardizedFileURL }
-        if !inFolder.isEmpty {
+        let visible = restored.filter {
+            source == .favorites ? isFavorite($0.original) : $0.original.deletingLastPathComponent().standardizedFileURL == folder?.standardizedFileURL
+        }
+        if !visible.isEmpty {
             scanTask?.cancel()
-            for record in inFolder { media[record.original] = record.info }
+            for record in visible { media[record.original] = record.info }
             photos = PhotoScanner.sorted(media)
             onReload?()
             detectPanoramas()
@@ -287,6 +341,7 @@ final class PhotoModel {
     // MARK: Panoramas
 
     private func detectPanoramas() {
+        guard folder != nil else { return }
         detection?.cancel()
         let flag = CancellationFlag()
         detection = flag

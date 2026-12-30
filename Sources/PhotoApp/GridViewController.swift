@@ -30,6 +30,7 @@ final class ThumbnailItem: NSCollectionViewItem {
     private let imageLayer = CALayer()
     private let label = NSTextField(labelWithString: "")
     private let videoBadge = NSImageView()
+    let favoriteButton = FavoriteButton(side: 20)
     private(set) var url: URL?
     private var op: Operation?
 
@@ -48,6 +49,7 @@ final class ThumbnailItem: NSCollectionViewItem {
         label.lineBreakMode = .byTruncatingMiddle
         label.translatesAutoresizingMaskIntoConstraints = false
         v.addSubview(label)
+        v.addSubview(favoriteButton)
         videoBadge.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: "Video")
         videoBadge.contentTintColor = .white
         videoBadge.wantsLayer = true
@@ -60,7 +62,9 @@ final class ThumbnailItem: NSCollectionViewItem {
             videoBadge.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -24),
             videoBadge.widthAnchor.constraint(equalToConstant: 24),
             videoBadge.heightAnchor.constraint(equalToConstant: 24),
-            label.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 4),
+            favoriteButton.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 3),
+            favoriteButton.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+            label.leadingAnchor.constraint(equalTo: favoriteButton.trailingAnchor, constant: 2),
             label.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -4),
             label.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -3),
         ])
@@ -77,7 +81,8 @@ final class ThumbnailItem: NSCollectionViewItem {
         CATransaction.commit()
     }
 
-    func configure(_ url: URL) {
+    func configure(_ url: URL, isFavorite: Bool) {
+        favoriteButton.update(for: url, isFavorite: isFavorite)
         guard url != self.url else { return }
         op?.cancel()
         self.url = url
@@ -208,6 +213,14 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource, NS
 
     func focus() { view.window?.makeFirstResponder(collectionView) }
 
+    func refreshFavorites() {
+        for case let item as ThumbnailItem in collectionView.visibleItems() {
+            if let url = item.url {
+                item.favoriteButton.update(for: url, isFavorite: model.isFavorite(url))
+            }
+        }
+    }
+
     func adjustSize(by delta: CGFloat) {
         itemSide = min(400, max(90, itemSide + delta))
         UserDefaults.standard.set(itemSide, forKey: Self.sizeKey)
@@ -217,9 +230,11 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource, NS
 
     private func updateEmptyState() {
         emptyLabel.isHidden = !model.photos.isEmpty
-        emptyLabel.stringValue = model.folder == nil
-            ? "Add a folder with ⌘O or drag one onto the sidebar"
-            : "No photos or videos in this folder"
+        switch model.source {
+        case .favorites: emptyLabel.stringValue = "Click the heart on a photo or video to add it here"
+        case .folder: emptyLabel.stringValue = "No photos or videos in this folder"
+        case nil: emptyLabel.stringValue = "Add a folder with ⌘O or drag one onto the sidebar"
+        }
     }
 
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
@@ -229,7 +244,7 @@ final class GridViewController: NSViewController, NSCollectionViewDataSource, NS
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
         let item = collectionView.makeItem(withIdentifier: ThumbnailItem.id, for: indexPath) as! ThumbnailItem
         let url = model.photos[indexPath.item]
-        item.configure(url)
+        item.configure(url, isFavorite: model.isFavorite(url))
         return item
     }
 }
