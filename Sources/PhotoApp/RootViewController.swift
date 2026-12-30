@@ -76,12 +76,13 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
         }
         model.onUpdate = { [weak self] old, removed, inserted in
             guard let self else { return }
-            let current = self.isViewerOpen && self.viewer.index < old.count ? old[self.viewer.index] : nil
-            removed.forEach { ImageLoader.shared.evict(old[$0]) }
+            // A move in the capture timeline is a removal and insertion of the same URL.
+            let reinserted = Set(inserted.map { self.model.photos[$0] })
+            for i in removed where !reinserted.contains(old[i]) { ImageLoader.shared.evict(old[i]) }
             self.grid.update(old: old, removed: removed, inserted: inserted)
             self.panorama.reload()
             self.updateSubtitle()
-            if self.isViewerOpen { self.viewer.modelUpdated(previous: current) }
+            if self.isViewerOpen { self.viewer.modelUpdated() }
             self.revealPending()
         }
         model.onPanoramasChanged = { [weak self] in
@@ -104,8 +105,12 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
     }
 
     private func updateSubtitle() {
-        let n = model.photos.count
-        view.window?.subtitle = model.source == nil ? "" : isPanoramaMode ? "Panorama Stitching" : "\(n) photo\(n == 1 ? "" : "s")"
+        let videos = model.photos.lazy.filter(PhotoScanner.isVideo).count
+        let photos = model.photos.count - videos
+        var counts = [String]()
+        if photos > 0 || videos == 0 { counts.append("\(photos) photo\(photos == 1 ? "" : "s")") }
+        if videos > 0 { counts.append("\(videos) video\(videos == 1 ? "" : "s")") }
+        view.window?.subtitle = model.source == nil ? "" : isPanoramaMode ? "Panorama Stitching" : counts.joined(separator: ", ")
     }
 
     // MARK: Viewer
@@ -174,6 +179,7 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
         guard !isPanoramaMode else { return }
         closeViewer()
         let selected = grid.selectedIndices.compactMap { $0 < model.photos.count ? model.photos[$0] : nil }
+            .filter(PhotoScanner.isPhoto)
         panorama.manualFrames = selected.count >= 2 ? PanoramaStitchJob.shootingOrder(selected) : []
         grid.view.isHidden = true
         panorama.view.isHidden = false
@@ -325,9 +331,12 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
             menuItem.title = isViewerOpen
                 ? (menuItem.action == #selector(largerThumbnails(_:)) ? "Zoom In" : "Zoom Out")
                 : (menuItem.action == #selector(largerThumbnails(_:)) ? "Larger Thumbnails" : "Smaller Thumbnails")
-            return true
-        case #selector(actualSize(_:)), #selector(zoomToFit(_:)): return isViewerOpen
-        case #selector(lookUp(_:)): return isViewerOpen || !grid.selectedIndices.isEmpty
+            return !isViewerOpen || !viewer.isVideo
+        case #selector(actualSize(_:)), #selector(zoomToFit(_:)): return isViewerOpen && !viewer.isVideo
+        case #selector(lookUp(_:)):
+            if isViewerOpen { return !viewer.isVideo }
+            guard let i = grid.selectedIndices.first, i < model.photos.count else { return false }
+            return PhotoScanner.isPhoto(model.photos[i])
         default: return true
         }
     }

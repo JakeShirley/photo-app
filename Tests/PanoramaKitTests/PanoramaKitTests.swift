@@ -81,6 +81,25 @@ final class PanoramaKitTests: XCTestCase {
 
     // MARK: Detection
 
+    func testFractionalGPSTimeInfersZoneWithoutReplacingShutterTime() throws {
+        let url = dir.appendingPathComponent("gps.jpg")
+        let dest = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil))
+        let props: [CFString: Any] = [
+            kCGImagePropertyExifDictionary: [
+                kCGImagePropertyExifDateTimeOriginal: "2026:06:01 16:15:17",
+                kCGImagePropertyExifSubsecTimeOriginal: "25",
+            ],
+            kCGImagePropertyGPSDictionary: [
+                kCGImagePropertyGPSDateStamp: "2026:06:01",
+                kCGImagePropertyGPSTimeStamp: "10:30:15.50",
+            ],
+        ]
+        CGImageDestinationAddImage(dest, Self.scene(width: 32, height: 32), props as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        let expected = try XCTUnwrap(PhotoInfo.parseExifDate("2026:06:01 10:30:17", subsec: "25"))
+        XCTAssertEqual(PhotoInfo.read(url)?.captureDate, expected)
+    }
+
     func testSequencesSplitOnTimeGapsCameraAndBursts() {
         func info(_ name: String, _ t: TimeInterval, camera: String = "Cam", width: Int = 800) -> PhotoInfo {
             PhotoInfo(url: URL(fileURLWithPath: "/x/\(name)"), width: width, height: 600,

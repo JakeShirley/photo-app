@@ -12,7 +12,7 @@ final class PhotoPasteboardItem: NSObject, NSPasteboardItemDataProvider {
         let item = NSPasteboardItem()
         guard FileManager.default.isReadableFile(atPath: url.path),
               item.setString(url.absoluteString, forType: .fileURL),
-              item.setDataProvider(self, forTypes: [.tiff]) else { return false }
+              PhotoScanner.isVideo(url) || item.setDataProvider(self, forTypes: [.tiff]) else { return false }
         pasteboard.clearContents()
         return pasteboard.writeObjects([item])
     }

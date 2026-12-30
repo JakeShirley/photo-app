@@ -119,7 +119,8 @@ public final class PanoramaDetector: @unchecked Sendable {
         try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
     }
 
-    private func info(for url: URL) -> PhotoInfo? {
+    /// Shares cached capture metadata with the browser's background folder scan.
+    public func info(for url: URL) -> PhotoInfo? {
         let stamp = Self.stamp(url)
         lock.lock()
         if let c = infoCache[url], c.stamp == stamp { lock.unlock(); return c.info }
