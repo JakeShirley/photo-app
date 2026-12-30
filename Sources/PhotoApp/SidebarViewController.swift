@@ -1,18 +1,25 @@
 import AppKit
 
-final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSMenuItemValidation {
     private static let foldersKey = "folders"
     private static let selectedKey = "selectedFolder"
+    private static let favoritesKey = "favorites"
+    private static let firstFolderRow = 2 // Favorites, then the Folders heading.
 
     private(set) var folders: [URL] = []
-    var onSelect: ((URL?) -> Void)?
+    var onSelect: ((PhotoSource?) -> Void)?
 
     private let tableView = NSTableView()
+    private let remove = NSButton(image: NSImage(systemSymbolName: "minus", accessibilityDescription: "Remove Folder")!,
+                                  target: nil, action: #selector(RootViewController.removeFolder(_:)))
     private let panoramaButton = NSButton(title: "", target: nil, action: #selector(RootViewController.togglePanoramaMode(_:)))
 
-    var selectedFolder: URL? {
-        let row = tableView.selectedRow
-        return row >= 0 && row < folders.count ? folders[row] : nil
+    private var selection: PhotoSource? { source(at: tableView.selectedRow) }
+
+    private func source(at row: Int) -> PhotoSource? {
+        if row == 0 { return .favorites }
+        let index = row - Self.firstFolderRow
+        return folders.indices.contains(index) ? .folder(folders[index]) : nil
     }
 
     override func loadView() {
@@ -37,8 +44,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 
         let add = NSButton(image: NSImage(systemSymbolName: "plus", accessibilityDescription: "Add Folder")!,
                            target: nil, action: #selector(RootViewController.addFolder(_:)))
-        let remove = NSButton(image: NSImage(systemSymbolName: "minus", accessibilityDescription: "Remove Folder")!,
-                              target: nil, action: #selector(RootViewController.removeFolder(_:)))
+        remove.isEnabled = false
         for b in [add, remove] {
             b.bezelStyle = .smallSquare
             b.isBordered = false
@@ -82,9 +88,13 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         folders = (UserDefaults.standard.stringArray(forKey: Self.foldersKey) ?? []).map { URL(fileURLWithPath: $0, isDirectory: true) }
         tableView.reloadData()
         let last = UserDefaults.standard.string(forKey: Self.selectedKey)
-        let row = folders.firstIndex { $0.path == last } ?? (folders.isEmpty ? -1 : 0)
-        if row >= 0 { tableView.selectRowIndexes([row], byExtendingSelection: false) }
-        DispatchQueue.main.async { self.onSelect?(self.selectedFolder) }
+        if last == Self.favoritesKey {
+            tableView.selectRowIndexes([0], byExtendingSelection: false)
+        } else if !folders.isEmpty {
+            let index = folders.firstIndex { $0.path == last } ?? 0
+            tableView.selectRowIndexes([Self.firstFolderRow + index], byExtendingSelection: false)
+        }
+        DispatchQueue.main.async { self.onSelect?(self.selection) }
     }
 
     func add(_ urls: [URL]) {
@@ -98,7 +108,8 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         }
         save()
         tableView.reloadData()
-        if let lastAdded, let row = folders.firstIndex(of: lastAdded) {
+        if let lastAdded, let index = folders.firstIndex(of: lastAdded) {
+            let row = Self.firstFolderRow + index
             tableView.selectRowIndexes([row], byExtendingSelection: false)
             tableView.scrollRowToVisible(row)
         }
@@ -106,15 +117,21 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 
     func removeSelected() {
         let row = tableView.clickedRow >= 0 ? tableView.clickedRow : tableView.selectedRow
-        guard row >= 0 && row < folders.count else { return }
-        folders.remove(at: row)
+        let index = row - Self.firstFolderRow
+        guard folders.indices.contains(index) else { return }
+        let previous = selection
+        folders.remove(at: index)
         save()
         tableView.reloadData()
-        if !folders.isEmpty {
-            tableView.selectRowIndexes([min(row, folders.count - 1)], byExtendingSelection: false)
+        if previous == .favorites {
+            tableView.selectRowIndexes([0], byExtendingSelection: false)
+        } else if !folders.isEmpty {
+            let next = previous?.folderURL.flatMap { folders.firstIndex(of: $0) } ?? min(index, folders.count - 1)
+            tableView.selectRowIndexes([Self.firstFolderRow + next], byExtendingSelection: false)
         } else {
-            onSelect?(nil)
+            tableView.deselectAll(nil)
         }
+        publishSelection()
     }
 
     func focus() { view.window?.makeFirstResponder(tableView) }
@@ -141,19 +158,29 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     }
 
     @objc private func showClickedInFinder() {
-        let row = tableView.clickedRow
-        guard row >= 0 else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([folders[row]])
+        guard let folder = source(at: tableView.clickedRow)?.folderURL else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([folder])
     }
 
     @objc private func removeClicked() { removeSelected() }
 
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        source(at: tableView.clickedRow)?.folderURL != nil
+    }
+
     // MARK: Table
 
-    func numberOfRows(in tableView: NSTableView) -> Int { folders.count }
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        folders.isEmpty ? 1 : Self.firstFolderRow + folders.count
+    }
+
+    func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { row == 1 }
+
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { source(at: row) != nil }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let id = NSUserInterfaceItemIdentifier("FolderCell")
+        guard let source = source(at: row) else { return NSTextField(labelWithString: "Folders") }
+        let id = NSUserInterfaceItemIdentifier("SourceCell")
         let cell: NSTableCellView
         if let reused = tableView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView {
             cell = reused
@@ -179,16 +206,23 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
                 text.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
             ])
         }
-        let url = folders[row]
-        cell.textField?.stringValue = FileManager.default.displayName(atPath: url.path)
-        cell.toolTip = url.path
-        cell.imageView?.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+        cell.textField?.stringValue = source.title
+        cell.toolTip = source.folderURL?.path
+        cell.imageView?.image = NSImage(systemSymbolName: source == .favorites ? "heart.fill" : "folder", accessibilityDescription: nil)
+        cell.imageView?.contentTintColor = source == .favorites ? .systemPink : nil
         return cell
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        UserDefaults.standard.set(selectedFolder?.path, forKey: Self.selectedKey)
-        onSelect?(selectedFolder)
+        publishSelection()
+    }
+
+    private func publishSelection() {
+        let selected = selection
+        remove.isEnabled = selected?.folderURL != nil
+        panoramaButton.isEnabled = selected != .favorites
+        UserDefaults.standard.set(selected == .favorites ? Self.favoritesKey : selected?.folderURL?.path, forKey: Self.selectedKey)
+        onSelect?(selected)
     }
 
     func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
