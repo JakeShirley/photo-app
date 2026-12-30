@@ -5,22 +5,25 @@ import PanoramaKit
 struct MediaInfo {
     let date: Date
     let playbackRate: Float
+    var movieModificationDate: Date?
 
     private static var playbackIntent: AVMetadataIdentifier {
         if #available(macOS 15, *) { return .quickTimeMetadataFullFrameRatePlaybackIntent }
         return AVMetadataIdentifier(rawValue: "mdta/com.apple.quicktime.full-frame-rate-playback-intent")
     }
 
-    static func movie(_ url: URL, fallbackDate: Date) async -> MediaInfo {
+    static func movie(_ url: URL, fallbackDate: Date, modified: Date? = nil) async -> MediaInfo {
         let asset = AVURLAsset(url: url)
         let date = try? await asset.load(.creationDate)?.load(.dateValue)
-        let rate = await playbackRate(for: asset)
-        return MediaInfo(date: date ?? fallbackDate, playbackRate: rate)
+        guard let rate = await playbackRate(for: asset) else {
+            return MediaInfo(date: date ?? fallbackDate, playbackRate: 1)
+        }
+        return MediaInfo(date: date ?? fallbackDate, playbackRate: rate, movieModificationDate: modified)
     }
 
-    private static func playbackRate(for asset: AVAsset) async -> Float {
+    private static func playbackRate(for asset: AVAsset) async -> Float? {
         do {
-            guard let track = try await asset.loadTracks(withMediaType: .video).first else { return 1 }
+            guard let track = try await asset.loadTracks(withMediaType: .video).first else { return nil }
             let fps = try await track.load(.nominalFrameRate)
             // QuickTime and Photos default to slow motion at 85 fps unless the movie says otherwise.
             let metadata = try await asset.load(.metadata)
@@ -34,7 +37,7 @@ struct MediaInfo {
             return fps >= 85 ? 0.25 : 0.5
         } catch {
             NSLog("Couldn't read video timing: %@", error.localizedDescription)
-            return 1
+            return nil
         }
     }
 }
@@ -57,7 +60,8 @@ enum PhotoScanner {
     }
 
     /// Folder scans hold back recent writes until the next refresh. Favorites are refreshed manually.
-    static func scan(_ source: PhotoSource, favorites: Set<String> = [], detector: PanoramaDetector = PanoramaDetector()) async
+    static func scan(_ source: PhotoSource, favorites: Set<String> = [], detector: PanoramaDetector = PanoramaDetector(),
+                     previous: [URL: MediaInfo] = [:]) async
         -> (photos: [URL], media: [URL: MediaInfo], unsettled: Bool) {
         var keys: Set<URLResourceKey> = [.contentModificationDateKey, .creationDateKey, .fileSizeKey, .isRegularFileKey]
         let items: [URL]
@@ -89,7 +93,11 @@ enum PhotoScanner {
             }
             let fallback = min(v.creationDate ?? .distantFuture, v.contentModificationDate ?? .distantFuture)
             if isVideo(url) {
-                media[url] = await MediaInfo.movie(url, fallbackDate: fallback)
+                if let modified = v.contentModificationDate, let cached = previous[url], cached.movieModificationDate == modified {
+                    media[url] = cached
+                } else {
+                    media[url] = await MediaInfo.movie(url, fallbackDate: fallback, modified: v.contentModificationDate)
+                }
             } else {
                 let date = detector.info(for: url)?.captureDate
                 media[url] = MediaInfo(date: date ?? fallback, playbackRate: 1)
@@ -214,8 +222,8 @@ final class PhotoModel {
 
     private func scan(_ source: PhotoSource, reload: Bool) {
         scanTask?.cancel()
-        scanTask = Task(priority: reload ? .userInitiated : .utility) { @MainActor [weak self, panoramaDetector, favoritePaths] in
-            let found = await PhotoScanner.scan(source, favorites: favoritePaths, detector: panoramaDetector)
+        scanTask = Task(priority: reload ? .userInitiated : .utility) { @MainActor [weak self, panoramaDetector, favoritePaths, media] in
+            let found = await PhotoScanner.scan(source, favorites: favoritePaths, detector: panoramaDetector, previous: media)
             guard let self, !Task.isCancelled else { return }
             self.media = found.media
             if reload {

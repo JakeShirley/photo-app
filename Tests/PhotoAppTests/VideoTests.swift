@@ -155,8 +155,8 @@ final class VideoTests: XCTestCase {
         XCTAssertEqual(playerView.controlsStyle, .none)
         editor.view.layoutSubtreeIfNeeded()
         XCTAssertGreaterThan(bar.track.width, 150)
-        func mouse(_ type: NSEvent.EventType, at fraction: Double) throws -> NSEvent {
-            let point = NSPoint(x: bar.track.minX + fraction * bar.track.width, y: bar.track.midY)
+        func mouse(_ type: NSEvent.EventType, at fraction: Double, y: CGFloat? = nil) throws -> NSEvent {
+            let point = NSPoint(x: bar.track.minX + fraction * bar.track.width, y: y ?? bar.track.midY)
             return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: bar.convert(point, to: nil), modifierFlags: [],
                                                     timestamp: 0, windowNumber: window.windowNumber, context: nil,
                                                     eventNumber: 0, clickCount: 1, pressure: 1))
@@ -169,7 +169,7 @@ final class VideoTests: XCTestCase {
         XCTAssertEqual(player.currentTime().seconds, item.duration.seconds / 2, accuracy: 0.01)
         XCTAssertEqual(bar.range, original)
         for (start, end) in [(0.2, 0.35), (0.8, 0.65)] {
-            bar.mouseDown(with: try mouse(.leftMouseDown, at: start))
+            bar.mouseDown(with: try mouse(.leftMouseDown, at: start, y: bar.bounds.midY - 12))
             bar.mouseDragged(with: try mouse(.leftMouseDragged, at: end))
             bar.mouseUp(with: try mouse(.leftMouseUp, at: end))
         }
@@ -194,11 +194,63 @@ final class VideoTests: XCTestCase {
         editor.detach()
     }
 
+    @MainActor
+    func testSloMoHandlesAreKeyboardAndAccessibilityAdjustable() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 36), styleMask: .borderless, backing: .buffered, defer: true)
+        let bar = SlowMotionTimeline(frame: window.contentLayoutRect)
+        window.contentView = bar
+        bar.layoutSubtreeIfNeeded()
+        var seek: Double?
+        bar.onSeek = { seek = $0 }
+        let right = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                  windowNumber: window.windowNumber, context: nil, characters: "\u{f703}",
+                                                  charactersIgnoringModifiers: "\u{f703}", isARepeat: false, keyCode: 124))
+        bar.moveFocus(backwards: false)
+        let start = try XCTUnwrap(window.firstResponder as? NSView)
+        XCTAssertEqual(start.accessibilityRole(), .slider)
+        XCTAssertEqual(start.accessibilityLabel(), "Slo-mo start")
+        start.keyDown(with: right)
+        XCTAssertEqual(bar.range.lowerBound, 0.21, accuracy: 0.0001)
+        XCTAssertEqual(seek, bar.range.lowerBound)
+        bar.moveFocus(backwards: false)
+        let end = try XCTUnwrap(window.firstResponder as? NSView)
+        XCTAssertEqual(end.accessibilityLabel(), "Slo-mo end")
+        XCTAssertTrue(end.accessibilityPerformDecrement())
+        XCTAssertEqual(bar.range.upperBound, 0.79, accuracy: 0.0001)
+        XCTAssertEqual(seek, bar.range.upperBound)
+        bar.moveFocus(backwards: false)
+        let playhead = try XCTUnwrap(window.firstResponder as? NSView)
+        XCTAssertEqual(playhead.accessibilityLabel(), "Playhead")
+        XCTAssertTrue(playhead.accessibilityPerformIncrement())
+        XCTAssertEqual(try XCTUnwrap(seek), 0.80, accuracy: 0.0001)
+        XCTAssertEqual(playhead.accessibilityValue() as? Double, 80)
+        bar.moveFocus(backwards: true)
+        XCTAssertTrue(window.firstResponder === end)
+    }
+
     func testSixtyFPSIsNotSlowedAgain() async throws {
         let url = folder.appendingPathComponent("conformed.mp4")
         try await writePortraitVideo(url, fps: 60)
         let movie = await MediaInfo.movie(url, fallbackDate: .distantPast)
         XCTAssertEqual(movie.playbackRate, 1)
+    }
+
+    func testRefreshReusesOnlyUnchangedMovieMetadata() async throws {
+        let url = folder.appendingPathComponent("clip.mp4")
+        try await writePortraitVideo(url, fps: 120)
+        try settle(url)
+        let first = await PhotoScanner.scan(.folder(folder))
+        let scannedURL = try XCTUnwrap(first.photos.first)
+        let cached = try XCTUnwrap(first.media[scannedURL])
+        XCTAssertEqual(cached.playbackRate, 0.25)
+        let stamp = try XCTUnwrap(cached.movieModificationDate)
+        let previous = [scannedURL: MediaInfo(date: .distantPast, playbackRate: 0.125, movieModificationDate: stamp)]
+        let unchanged = await PhotoScanner.scan(.folder(folder), previous: previous)
+        XCTAssertEqual(unchanged.media[scannedURL]?.playbackRate, 0.125)
+        try FileManager.default.setAttributes([.modificationDate: stamp.addingTimeInterval(10)], ofItemAtPath: url.path)
+        let changed = await PhotoScanner.scan(.folder(folder), previous: unchanged.media)
+        XCTAssertEqual(changed.media[scannedURL]?.playbackRate, 0.25)
     }
 
     private func writePhoto(_ image: CGImage, name: String, date: Date) throws {

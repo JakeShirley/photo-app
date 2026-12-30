@@ -75,14 +75,17 @@ public struct PhotoInfo: Equatable, Sendable {
     }
 
     static func parseExifDate(_ s: String, subsec: String? = nil, timeZone: TimeZone = .gmt) -> Date? {
-        let parts = s.split(whereSeparator: { $0 == ":" || $0 == " " || $0 == "-" || $0 == "T" }).compactMap { Int($0) }
+        // ImageIO includes fractions in GPS timestamps, but EXIF stores them separately.
+        let timestamp = s.components(separatedBy: ".")
+        let parts = timestamp[0].split(whereSeparator: { $0 == ":" || $0 == " " || $0 == "-" || $0 == "T" }).compactMap { Int($0) }
         guard parts.count >= 6 else { return nil }
         var c = DateComponents()
         (c.year, c.month, c.day, c.hour, c.minute, c.second) = (parts[0], parts[1], parts[2], parts[3], parts[4], parts[5])
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = timeZone
         guard let d = cal.date(from: c) else { return nil }
-        let frac = subsec.flatMap { Double("0." + $0.trimmingCharacters(in: .whitespaces)) } ?? 0
+        let fraction = subsec ?? timestamp.dropFirst().first
+        let frac = fraction.flatMap { Double("0." + $0.trimmingCharacters(in: .whitespaces)) } ?? 0
         return d.addingTimeInterval(frac)
     }
 }

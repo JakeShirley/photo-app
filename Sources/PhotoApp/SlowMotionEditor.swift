@@ -103,6 +103,7 @@ final class SlowMotionEditor: NSObject {
         playerView = nil
         player = nil
         url = nil
+        timeline.releaseFocus()
         view.isHidden = true
         timeline.resetTracking()
     }
@@ -145,6 +146,7 @@ final class SlowMotionEditor: NSObject {
             timeline.resetTracking()
             track(false)
         }
+        timeline.releaseFocus()
         view.isHidden = true
         playerView?.controlsStyle = .inline
         updatePlayback()
@@ -190,14 +192,109 @@ final class SlowMotionEditor: NSObject {
 
 final class SlowMotionTimeline: NSView {
     static let initialRange = 0.2..<0.8
-    private enum Handle { case start, end, playhead }
+    private enum Handle: String, CaseIterable {
+        case start = "Slo-mo start"
+        case end = "Slo-mo end"
+        case playhead = "Playhead"
+    }
+
+    private final class Thumb: NSView, NSAccessibilitySlider {
+        let handle: Handle
+        private var timeline: SlowMotionTimeline? { superview as? SlowMotionTimeline }
+
+        init(_ handle: Handle) {
+            self.handle = handle
+            super.init(frame: .zero)
+            focusRingType = .exterior
+            setAccessibilityElement(true)
+            setAccessibilityRole(.slider)
+            setAccessibilityMinValue(0)
+            setAccessibilityMaxValue(100)
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        // The timeline handles overlapping hits and keeps tracking outside the thumb.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override var acceptsFirstResponder: Bool { true }
+        override var focusRingMaskBounds: NSRect { bounds }
+        override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: 3, yRadius: 3).fill() }
+
+        override func keyDown(with event: NSEvent) {
+            guard !event.modifierFlags.contains(.command) else { super.keyDown(with: event); return }
+            switch event.keyCode {
+            case 123, 125: adjust(-0.01)
+            case 124, 126: adjust(0.01)
+            case 48: timeline?.moveFocus(backwards: event.modifierFlags.contains(.shift))
+            default: super.keyDown(with: event)
+            }
+        }
+
+        override func accessibilityLabel() -> String? { handle.rawValue }
+        override func accessibilityValue() -> Any? { timeline.map { ($0.position(of: handle) * 100).rounded() } }
+        override func accessibilityPerformIncrement() -> Bool { adjust(0.01) }
+        override func accessibilityPerformDecrement() -> Bool { adjust(-0.01) }
+
+        @discardableResult
+        private func adjust(_ delta: Double) -> Bool {
+            guard let timeline, timeline.track.width > 0 else { return false }
+            timeline.move(handle, to: timeline.position(of: handle) + delta)
+            NSAccessibility.post(element: self, notification: .valueChanged)
+            return true
+        }
+    }
+
+    private let thumbs = Handle.allCases.map(Thumb.init)
+    private weak var previousResponder: NSResponder?
     private var dragging: Handle?
     var isTracking: Bool { dragging != nil }
     var onSeek: ((Double) -> Void)?
     var onTracking: ((Bool) -> Void)?
-    var range = initialRange { didSet { needsDisplay = true } }
-    var progress = 0.0 { didSet { needsDisplay = true } }
+    var range = initialRange { didSet { needsDisplay = true; needsLayout = true } }
+    var progress = 0.0 { didSet { needsDisplay = true; needsLayout = true } }
     var track: NSRect { bounds.insetBy(dx: 10, dy: 11) }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        for thumb in thumbs { addSubview(thumb) }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func position(of handle: Handle) -> Double {
+        switch handle {
+        case .start: return range.lowerBound
+        case .end: return range.upperBound
+        case .playhead: return progress
+        }
+    }
+
+    private func markerRect(at x: CGFloat) -> NSRect {
+        NSRect(x: x - 3, y: bounds.midY - 14, width: 6, height: 28)
+    }
+
+    override func layout() {
+        super.layout()
+        for thumb in thumbs {
+            let x = track.minX + position(of: thumb.handle) * track.width
+            thumb.frame = markerRect(at: x)
+        }
+    }
+
+    func moveFocus(backwards: Bool) {
+        guard let window else { return }
+        let current = thumbs.firstIndex { window.firstResponder === $0 }
+        if current == nil { previousResponder = window.firstResponder }
+        let next = backwards ? (current ?? thumbs.count) - 1 : (current ?? -1) + 1
+        if thumbs.indices.contains(next) { window.makeFirstResponder(thumbs[next]) }
+        else { releaseFocus() }
+    }
+
+    func releaseFocus() {
+        guard let window, thumbs.contains(where: { window.firstResponder === $0 }) else { return }
+        window.makeFirstResponder(previousResponder)
+        previousResponder = nil
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         let line = track
@@ -213,7 +310,7 @@ final class SlowMotionTimeline: NSView {
         }
         NSColor.systemYellow.setFill()
         for x in [start, end] {
-            let handle = NSRect(x: x - 3, y: bounds.midY - 14, width: 6, height: 28)
+            let handle = markerRect(at: x)
             NSBezierPath(roundedRect: handle, xRadius: 3, yRadius: 3).fill()
         }
         NSColor.labelColor.setFill()
@@ -227,8 +324,10 @@ final class SlowMotionTimeline: NSView {
         let x = point.x - track.minX
         let left = abs(x - range.lowerBound * track.width)
         let right = abs(x - range.upperBound * track.width)
-        if min(left, right) <= 9 && point.y >= track.minY {
-            dragging = left < right ? .start : .end
+        let nearest = left < right ? Handle.start : .end
+        let marker = markerRect(at: track.minX + position(of: nearest) * track.width)
+        if marker.insetBy(dx: -6, dy: 0).contains(point) {
+            dragging = nearest
         } else {
             dragging = .playhead
         }
@@ -239,9 +338,12 @@ final class SlowMotionTimeline: NSView {
     override func mouseDragged(with event: NSEvent) {
         guard let dragging, track.width > 0 else { return }
         let x = convert(event.locationInWindow, from: nil).x
-        let position = (x - track.minX) / track.width
+        move(dragging, to: (x - track.minX) / track.width)
+    }
+
+    private func move(_ handle: Handle, to position: Double) {
         let gap = min(0.1, 12 / track.width)
-        switch dragging {
+        switch handle {
         case .start:
             range = max(0, min(position, range.upperBound - gap))..<range.upperBound
             seek(to: range.lowerBound)

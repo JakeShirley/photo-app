@@ -76,7 +76,9 @@ final class RootViewController: NSViewController, NSWindowDelegate, NSMenuItemVa
         }
         model.onUpdate = { [weak self] old, removed, inserted in
             guard let self else { return }
-            removed.forEach { ImageLoader.shared.evict(old[$0]) }
+            // A move in the capture timeline is a removal and insertion of the same URL.
+            let reinserted = Set(inserted.map { self.model.photos[$0] })
+            for i in removed where !reinserted.contains(old[i]) { ImageLoader.shared.evict(old[i]) }
             self.grid.update(old: old, removed: removed, inserted: inserted)
             self.panorama.reload()
             self.updateSubtitle()

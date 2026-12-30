@@ -53,7 +53,7 @@ Videos have a play badge in the grid and start playing when opened. Use the play
 
 High-frame-rate videos use the same native player controls as other videos. The middle 60% plays in slow motion by default (0.25× for 120 fps, 0.125× for 240 fps). Turn off **Play Slo-mo** in the player's action menu to watch the whole clip at normal speed.
 
-Choose **Edit Slo-mo…** in that menu to temporarily replace the playback bar with a marker editor. Drag the yellow markers to set where slow motion starts and ends, or click elsewhere on the timeline to seek. **Done** (Return) keeps the range for this clip until you quit. **Cancel** (Esc) discards the changes. Movies that specify full-speed playback or already contain timing edits keep their own timing. The original file is never changed.
+Choose **Edit Slo-mo…** in that menu to temporarily replace the playback bar with a marker editor. Drag the yellow markers to set where slow motion starts and ends, or click elsewhere on the timeline to seek. Use Tab or Shift-Tab to focus a marker or the playhead, then the arrow keys to adjust it by 1% of the clip. **Done** (Return) keeps the range for this clip until you quit. **Cancel** (Esc) discards the changes. Movies that specify full-speed playback or already contain timing edits keep their own timing. The original file is never changed.
 
 The browser includes MP4, MOV, M4V, MTS, M2TS, MPG, MPEG, AVI and 3GP files. Playback depends on macOS support for the codecs in each file, including H.264 and HEVC. Only still photos are used for panorama stitching.
 

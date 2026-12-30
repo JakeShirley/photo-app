@@ -474,6 +474,8 @@ final class ViewerView: NSView, NSMenuItemValidation {
     override func keyDown(with event: NSEvent) {
         if event.modifierFlags.contains(.command) { super.keyDown(with: event); return }
         switch event.keyCode {
+        case 48 where slowMotion.isEditing:
+            slowMotion.timeline.moveFocus(backwards: event.modifierFlags.contains(.shift))
         case 123, 126, 116: previous()          // left, up, page up
         case 124, 125, 121: next()               // right, down, page down
         case 49:                                 // space
